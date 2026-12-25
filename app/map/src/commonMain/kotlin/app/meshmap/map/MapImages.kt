@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.meshmap.design.AllyPainter
-import app.meshmap.design.ArrowPainter
 import app.meshmap.design.Glyph
+import app.meshmap.design.MePainter
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Palette
 import app.meshmap.design.Radius
@@ -69,17 +69,20 @@ internal class MapImages(
 
     fun sign(sign: Sign): ImageBitmap {
         val painter = signs.getValue(sign)
-        val side = if (sign in MARKERS) MARKER_SIZE else UNIT_SIZE
+        val side = if (sign in MARKERS) MARKER_SIZE else VITALS_SIZE
         return draw(side, side) { with(painter) { draw(size) } }
     }
 
-    fun unit(unit: MapUnit): ImageBitmap = when {
-        unit.isMe -> unit(ArrowPainter(unit.color.takeOrElse { palette.self }, outline, hollow = unit.sign == Sign.MeLost))
-        unit.isAlly -> unit(AllyPainter(unit.color, outline, old = unit.sign == Sign.AllyOld, directed = unit.heading != null))
-        else -> sign(unit.sign)
+    /** Капля бойца без знака состояния. */
+    fun unit(unit: MapUnit): ImageBitmap {
+        val directed = unit.heading != null
+        val painter = if (unit.isMe) {
+            MePainter(unit.color.takeOrElse { palette.self }, palette, unit.vitals, hollow = unit.old, directed)
+        } else {
+            AllyPainter(unit.color, outline, hollow = unit.old, directed)
+        }
+        return draw(DROP_SIZE, DROP_SIZE) { with(painter) { draw(size) } }
     }
-
-    private fun unit(painter: Painter): ImageBitmap = draw(UNIT_SIZE, UNIT_SIZE) { with(painter) { draw(size) } }
 
     fun ring(): ImageBitmap = draw(RING_SIZE, RING_SIZE) {
         val width = 2.dp.toPx()
@@ -119,13 +122,13 @@ internal class MapImages(
         drawCircle(palette.text, radius - border / 2, style = Stroke(border))
         val text = measurer.measure("$count", countStyle.copy(color = palette.text), maxLines = 1)
         drawText(text, topLeft = center - Offset(text.size.width / 2f, text.size.height / 2f))
-        val sign = when (worst) {
-            Vitals.Alive -> return@draw
-            Vitals.Wounded -> Sign.Wounded
-            Vitals.Dead -> Sign.Dead
-        }
+        val sign = Sign.of(worst) ?: return@draw
         val side = 28.dp.toPx()
-        translate(left = size.width - side) { with(signs.getValue(sign)) { draw(Size(side, side)) } }
+        translate(left = size.width - side) {
+            // Отделяет знак от круга под ним.
+            drawCircle(outline, radius = 12.5.dp.toPx(), center = Offset(side / 2, side / 2))
+            with(signs.getValue(sign)) { draw(Size(side, side)) }
+        }
     }
 
     /** Свой рисунок метки. Пока он не пришёл, на его месте общий значок. */
@@ -159,7 +162,8 @@ internal class MapImages(
     }
 
     companion object {
-        private val UNIT_SIZE = 40.dp
+        private val DROP_SIZE = 44.dp
+        private val VITALS_SIZE = 32.dp
         private val MARKER_SIZE = 44.dp
         private val RING_SIZE = 60.dp
         private val GROUP_SIZE = 60.dp

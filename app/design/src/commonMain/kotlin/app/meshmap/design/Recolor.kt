@@ -13,17 +13,11 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 
-/** Знак в цветах текущей темы. Стрелка и кружок здесь живые, другие их цвета задают [ArrowPainter] и [AllyPainter]. */
+/** Знак в цветах текущей темы. */
 @Composable
 public fun rememberSignPainter(sign: Sign): Painter {
     val colors = MeshmapTheme.colors
-    val resource = sign.resource ?: return remember(sign, colors) {
-        when (sign) {
-            Sign.Me, Sign.MeLost -> ArrowPainter(colors.self, colors.outline, hollow = sign == Sign.MeLost)
-            else -> AllyPainter(colors.team, colors.outline, old = sign == Sign.AllyOld)
-        }
-    }
-    return rememberRecolored(resource, colors) { colors.paint(sign, it) }
+    return rememberRecolored(sign.resource, colors) { colors.paint(sign, it) }
 }
 
 /** Картинки нарисованы в ночных цветах. [key] меняется вместе с тем, во что [paint] их перекрашивает. */

@@ -8,7 +8,8 @@ import { placeLabels } from './labels.js'
 const SIGNS = ['unit_wounded', 'unit_dead',
   'marker_infantry', 'marker_vehicle', 'marker_mortar', 'marker_sniper', 'marker_danger', 'marker_rally', 'marker_medic', 'marker_ammo']
 const WORST = ['alive', 'wounded', 'dead']
-const UNIT = 32
+const DROP = 44
+const VITALS = 32
 const MARKER = 44
 /** Знаки ближе этого сливаются в один с числом. */
 const MERGE = 24
@@ -22,7 +23,7 @@ export class Scene {
   /** Кого обвести: `{ player }` или `{ marker }`. */
   selected = null
   images = new Map()
-  /** Знаки живых: цвет, свежесть и есть ли направление. */
+  /** Капли бойцов: цвет, свежесть и есть ли направление. */
   allies = new Map()
 
   static async open(view) {
@@ -46,7 +47,7 @@ export class Scene {
       const image = new Image()
       image.src = `/signs/${name}.svg`
       await image.decode()
-      this.images.set(name, this.bakeImage(image, name.startsWith('unit') ? UNIT : MARKER))
+      this.images.set(name, this.bakeImage(image, name.startsWith('unit') ? VITALS : MARKER))
     }))
     this.view.repaint()
   }
@@ -67,7 +68,7 @@ export class Scene {
   ally({ color, old, heading }) {
     const directed = heading != null
     const key = `${color} ${old} ${directed}`
-    if (!this.allies.has(key)) this.allies.set(key, this.bake(UNIT, context => paintAlly(context, { color, old, directed })))
+    if (!this.allies.has(key)) this.allies.set(key, this.bake(DROP, context => paintAlly(context, { color, old, directed })))
     return this.allies.get(key)
   }
 
@@ -138,9 +139,12 @@ export class Scene {
       circle(context, 22.5, '#141616', wordsColor(vitals), 3)
       write(context, String(members.length), '600 20px "Fira Sans Condensed"', TEXT)
     } else {
-      const alive = unit.vitals === 'alive'
-      if (alive) context.rotate(((unit.heading ?? 0) * Math.PI) / 180)
-      this.stamp(alive ? this.ally(unit) : this.images.get(`unit_${unit.vitals}`), UNIT)
+      const turn = ((unit.heading ?? 0) * Math.PI) / 180
+      context.rotate(turn)
+      this.stamp(this.ally(unit), DROP)
+      // Знак состояния всегда стоит ровно.
+      context.rotate(-turn)
+      if (unit.vitals !== 'alive') this.stamp(this.images.get(`unit_${unit.vitals}`), VITALS)
     }
     context.restore()
   }
@@ -172,10 +176,12 @@ export class Scene {
     const { context } = this
     const font = '500 14px "Fira Sans Condensed"'
     const label = ({ members }) => (members.length > 1 ? null : { width: this.widthOf(members[0].name, font) + 12, height: 20 })
-    // Кружок живого меньше знаков раненого и мёртвого.
-    const gapOf = ({ vitals }) => (vitals === 'alive' ? 13 : 18)
     const taken = this.shownMarkers.map(({ x, y }) => ({ x, y }))
-    placeLabels(units.map(unit => ({ x: unit.x, y: unit.y, gap: gapOf(unit), label: label(unit) })), taken).forEach((place, index) => {
+    const signs = units.map(unit => {
+      const [{ heading }] = unit.members
+      return { x: unit.x, y: unit.y, heading, selected: this.isSelected(unit.members[0]), label: label(unit) }
+    })
+    placeLabels(signs, taken).forEach((place, index) => {
       if (!place) return
       const [unit] = units[index].members
       context.save()

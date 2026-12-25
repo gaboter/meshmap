@@ -75,12 +75,8 @@ public enum class Glyph(internal val resource: DrawableResource) {
     NoInternet(Res.drawable.ic_no_internet),
 }
 
-/** Цветные знаки: их цвет несёт смысл. От темы меняется только оттенок, а цвета бойцов у обеих тем одни. */
-public enum class Sign(/** `null`: рисует [ArrowPainter] или [AllyPainter]. */ internal val resource: DrawableResource?) {
-    Me(null),
-    MeLost(null),
-    Ally(null),
-    AllyOld(null),
+/** Цветные знаки: их цвет несёт смысл. От темы меняется только оттенок. Самих бойцов рисуют [MePainter] и [AllyPainter]. */
+public enum class Sign(internal val resource: DrawableResource) {
     Wounded(Res.drawable.ic_unit_wounded),
     Dead(Res.drawable.ic_unit_dead),
 
@@ -105,6 +101,13 @@ public enum class Sign(/** `null`: рисует [ArrowPainter] или [AllyPaint
     ;
 
     public companion object {
+        /** `null`: у живого знака нет. */
+        public fun of(vitals: Vitals): Sign? = when (vitals) {
+            Vitals.Alive -> null
+            Vitals.Wounded -> Wounded
+            Vitals.Dead -> Dead
+        }
+
         public fun of(kind: MarkerKind): Sign = when (kind) {
             MarkerKind.Infantry -> Infantry
             MarkerKind.Vehicle -> Vehicle
@@ -157,19 +160,14 @@ public fun Icon(sign: Sign, size: Dp = Size.iconLarge, modifier: Modifier = Modi
 
 /**
  * Живой обозначается пульсом, раненый и мёртвый теми же знаками, что на карте.
- * У крупного знака [size] это сам кружок: обводка выходит за край, поэтому обрезать это место нельзя.
+ * У крупного знака [size] это сам кружок: поля выходят за край.
  */
 @Composable
 public fun VitalsIcon(vitals: Vitals, size: Dp = Size.iconLarge, onActive: Boolean = false, modifier: Modifier = Modifier) {
     val colors = MeshmapTheme.colors
-    when (vitals) {
-        Vitals.Alive -> Pulse(size, if (onActive) colors.ownOnActive else colors.good, modifier)
-        Vitals.Wounded, Vitals.Dead -> {
-            val sign = if (vitals == Vitals.Wounded) Sign.Wounded else Sign.Dead
-            val drawn = if (size > Size.iconLarge) size * 4 / 3 else size
-            Box(modifier.size(size), Alignment.Center) { Icon(sign, drawn, Modifier.requiredSize(drawn)) }
-        }
-    }
+    val sign = Sign.of(vitals) ?: return Pulse(size, if (onActive) colors.ownOnActive else colors.good, modifier)
+    val drawn = if (size > Size.iconLarge) size * 4 / 3 else size
+    Box(modifier.size(size), Alignment.Center) { Icon(sign, drawn, Modifier.requiredSize(drawn)) }
 }
 
 /** Линия пульса пробегает слева направо поверх бледной. */

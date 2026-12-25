@@ -10,6 +10,8 @@ import app.meshmap.engine.Vitals
 import app.meshmap.geo.Drawing
 import app.meshmap.geo.Grid
 import app.meshmap.geo.TileSource
+import kotlin.math.PI
+import kotlin.math.cos
 
 /** Что нарисовать поверх карты. */
 @Immutable
@@ -29,17 +31,21 @@ public data class MapScene(
     /** Место, обведённое кругом. */
     val selection: Place? = null,
 ) {
-    /** От середины знака до подписи, точек. У обведённого бойца подпись стоит за кругом. */
-    internal fun labelGap(unit: MapUnit): Float = when {
+    /** От середины знака до подписи, точек. У обведённого бойца подпись стоит за кругом. [bearing]: куда смотрит верх экрана. */
+    internal fun labelGap(unit: MapUnit, side: LabelSide, bearing: Double): Float = when {
         unit.place == selection -> RING_GAP
-        // Кружок живого меньше знаков раненого и мёртвого.
-        unit.isAlly -> NEAR_GAP
-        else -> FAR_GAP
+        unit.heading != null && cos((unit.heading - bearing - side.angle) * PI / 180) > NOSE_NEAR -> NOSE_GAP
+        else -> GAP
     }
 
     internal companion object {
-        const val NEAR_GAP = 13f
-        const val FAR_GAP = 18f
+        const val GAP = 15f
+
+        /** Нос капли смотрит на подпись. */
+        const val NOSE_GAP = 21f
+
+        /** Косинус угла между носом и подписью, при котором нос до неё достаёт. */
+        const val NOSE_NEAR = 0.6
 
         /** Половина круга [MapImages.ring] и просвет в две точки. */
         const val RING_GAP = 32f
@@ -49,22 +55,19 @@ public data class MapScene(
 @Immutable
 public data class MapUnit(
     val id: Long,
-    val sign: Sign,
     val place: Place,
-    /** Градусы от севера. `null`: курс неизвестен, моя стрелка смотрит вверх экрана, а у остальных нет сектора. Знаки раненого и мёртвого не вращаются. */
+    /** Градусы от севера, туда смотрит нос капли. `null`: курс неизвестен, носа нет. */
     val heading: Double?,
-    val label: MapLabel?,
-    /** Цвет стрелки или кружка. У остальных знаков цвет свой, а моя стрелка без него того цвета, который выбрал игрок. */
+    val label: MapLabel? = null,
+    /** Цвет, который выбрал боец. Не задан у меня: тогда это мой цвет из темы. */
     val color: Color = Color.Unspecified,
+    val vitals: Vitals = Vitals.Alive,
+    /** Место могло измениться: капля пустая. */
+    val old: Boolean = false,
+    val isMe: Boolean = false,
 ) {
-    val isMe: Boolean get() = sign == Sign.Me || sign == Sign.MeLost
-    internal val isAlly: Boolean get() = sign == Sign.Ally || sign == Sign.AllyOld
-
-    /** Рисуется цветом [color], остальные знаки готовы заранее. */
-    internal val isPainted: Boolean get() = isMe || isAlly
-
-    /** На сколько повернуть знак. `null`: он всегда стоит ровно. */
-    internal val turn: Double? get() = heading.takeIf { isPainted }
+    /** Знак поверх капли. Он всегда стоит ровно, как бы ни повернулись капля и карта. Моё состояние показывает рамка. */
+    internal val sign: Sign? get() = if (isMe) null else Sign.of(vitals)
 }
 
 @Immutable

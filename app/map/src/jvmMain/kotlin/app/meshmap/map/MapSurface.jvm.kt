@@ -4,8 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -89,12 +89,16 @@ public actual fun MapSurface(
             trail.segments.forEach { drawPath(path(it), trail.color, style = Stroke(4.dp.toPx(), join = StrokeJoin.Round)) }
         }
         scene.selection?.let { drawCentered(images.ring(), it.onScreen()) }
-        val sides = placeLabels(scene.units.map { LabelledSign(it.place.onScreen() / density.density, it.label?.let(images::labelSize), scene.labelGap(it)) })
-        fun drawUnit(unit: MapUnit) = unit.place.onScreen().let { at ->
-            rotate(unit.turn?.toFloat() ?: 0f, at) { drawCentered(images.unit(unit), at) }
+        val labels = placeLabels(
+            scene.units.map { unit ->
+                LabelledSign(unit.place.onScreen() / density.density, unit.label?.let(images::labelSize)) { scene.labelGap(unit, it, view.bearing) }
+            },
+        )
+        fun drawDrop(unit: MapUnit) = unit.place.onScreen().let { at ->
+            rotate(((unit.heading ?: 0.0) - view.bearing).toFloat(), at) { drawCentered(images.unit(unit), at) }
         }
         scene.units.forEachIndexed { index, unit ->
-            sides[index]?.let { side -> drawLabel(images.label(checkNotNull(unit.label)), unit.place.onScreen(), side, scene.labelGap(unit)) }
+            labels[index]?.let { drawLabel(images.label(checkNotNull(unit.label)), unit.place.onScreen(), it) }
         }
         scene.markers.forEach { marker ->
             val image = when (val icon = marker.icon) {
@@ -105,9 +109,10 @@ public actual fun MapSurface(
         }
         // Порядок тот же, что у слоёв настоящей карты: я поверх всех.
         val (me, others) = scene.units.partition { it.isMe }
-        others.sortedBy { it.turn != null }.forEach(::drawUnit)
+        others.forEach(::drawDrop)
+        others.forEach { unit -> unit.sign?.let { drawCentered(images.sign(it), unit.place.onScreen()) } }
         scene.groups.forEach { drawCentered(images.group(it.members.size, it.worst), it.place.onScreen()) }
-        me.forEach(::drawUnit)
+        me.forEach(::drawDrop)
     }
 }
 
@@ -135,12 +140,12 @@ private class CanvasActions(private val camera: MapCamera) : MapCamera.Actions {
     }
 }
 
-private fun DrawScope.drawLabel(image: ImageBitmap, at: Offset, side: LabelSide, gapDp: Float) {
-    val gap = gapDp * density
+private fun DrawScope.drawLabel(image: ImageBitmap, at: Offset, label: LabelPlace) {
+    val gap = label.gap * density
     val middle = Offset(at.x - image.width / 2f, at.y - image.height / 2f)
     drawImage(
         image,
-        when (side) {
+        when (label.side) {
             LabelSide.Right -> Offset(at.x + gap, middle.y)
             LabelSide.Left -> Offset(at.x - gap - image.width, middle.y)
             LabelSide.Below -> Offset(middle.x, at.y + gap)

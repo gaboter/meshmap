@@ -8,11 +8,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,14 +34,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.meshmap.atlas.IncomingMap
 import app.meshmap.design.AllyIcon
-import app.meshmap.design.ArrowIcon
 import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
 import app.meshmap.design.Label
+import app.meshmap.design.MeIcon
 import app.meshmap.design.MeshmapTheme
+import app.meshmap.design.ProgressStrip
 import app.meshmap.design.ServerIcon
 import app.meshmap.design.ServerRow
-import app.meshmap.design.ProgressStrip
 import app.meshmap.design.Sign
 import app.meshmap.design.Size
 import app.meshmap.design.Space
@@ -57,6 +57,7 @@ import app.meshmap.engine.Game
 import app.meshmap.engine.LinkState
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
+import app.meshmap.engine.Vitals
 import app.meshmap.map.downloadNote
 import app.meshmap.map.mainDownload
 import app.meshmap.map.progress
@@ -288,7 +289,7 @@ private fun NearbyServer(name: String, server: StateFlow<ServerStatus?>, onRetry
 @Composable
 private fun MyRow(me: Player, live: Boolean, captain: Boolean) = NearbyRow(
     onClick = null,
-    leading = { ArrowIcon(me.vitals.arrowColor(MeshmapTheme.colors), hollow = !live) },
+    leading = { MeIcon(MeshmapTheme.colors.self, me.vitals, hollow = !live) },
     title = { SquadName(me, captain) },
     distance = null,
 )
@@ -312,10 +313,7 @@ private fun SquadName(player: Player, captain: Boolean) {
 @Composable
 internal fun UnitIcon(player: Player, size: Dp = Size.iconLarge) {
     val now by rememberClock()
-    when (val sign = player.sign(now)) {
-        Sign.Ally, Sign.AllyOld -> AllyIcon(player.paint, old = sign == Sign.AllyOld, size)
-        else -> VitalsIcon(player.vitals, size)
-    }
+    if (player.vitals == Vitals.Alive) AllyIcon(player.paint, hollow = player.isOld(now), size) else VitalsIcon(player.vitals, size)
 }
 
 /** Знак, название и расстояние. */

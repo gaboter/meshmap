@@ -20,6 +20,7 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.exponential
 import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.has
 import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.stop
@@ -63,7 +64,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private val temporary = mutableSetOf<String>()
     private var images: MapImages? = null
     private var shown = MapScene()
-    private var sides = emptyMap<Long, LabelSide>()
+    private var labels = emptyMap<Long, LabelPlace>()
 
     init {
         style.addLayer(
@@ -76,12 +77,12 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         style.addLayer(signs(SELECTION))
         LabelSide.entries.forEach { side -> style.addLayer(labels(side)) }
         style.addLayer(signs(MARKERS))
-        style.addLayer(units(UNITS))
-        style.addLayer(units(TURNED).withProperties(*turned()))
+        style.addLayer(drops(UNITS, mine = false))
+        // Капли поворачиваются вместе с картой, а знаки состояния стоят ровно, поэтому слой у них свой.
+        style.addLayer(signs(VITALS, UNITS).withFilter(has(VITALS)).withProperties(iconImage(get(VITALS))))
         style.addLayer(signs(GROUPS))
         // Я поверх всех: внутри одного слоя карта сама решает, кто выше.
-        style.addLayer(units(ME))
-        style.addLayer(units(ME_TURNED).withProperties(*turned()))
+        style.addLayer(drops(ME, mine = true))
     }
 
     fun show(scene: MapScene, images: MapImages) {
@@ -105,11 +106,13 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         val images = images ?: return
         val groups = shown.groups.map { LabelledSign(view.dpOf(it.place), label = null) }
         val markers = shown.markers.map { LabelledSign(view.dpOf(it.place), label = null) }
-        val units = shown.units.map { LabelledSign(view.dpOf(it.place), it.label?.let(images::labelSize), shown.labelGap(it)) }
+        val units = shown.units.map { unit ->
+            LabelledSign(view.dpOf(unit.place), unit.label?.let(images::labelSize)) { shown.labelGap(unit, it, view.bearing) }
+        }
         val found = placeLabels(units + groups + markers)
-        val next = shown.units.zip(found).mapNotNull { (unit, side) -> side?.let { unit.id to it } }.toMap()
-        if (next != sides) {
-            sides = next
+        val next = shown.units.zip(found).mapNotNull { (unit, label) -> label?.let { unit.id to it } }.toMap()
+        if (next != labels) {
+            labels = next
             showUnits()
         }
     }
@@ -135,7 +138,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
             addImage(RING, images.ring())
         }
         val needed = buildMap<String, () -> ImageBitmap> {
-            scene.units.filter { it.isPainted }.forEach { put(it.key) { images.unit(it) } }
+            scene.units.forEach { put(it.key) { images.unit(it) } }
             scene.units.mapNotNull { it.label }.forEach { put(it.key) { images.label(it) } }
             scene.groups.forEach { put(it.key) { images.group(it.members.size, it.worst) } }
             scene.markers.map { it.icon }.filterIsInstance<MarkerIcon.Own>().forEach { put(it.key) { images.own(it.picture) } }
@@ -178,13 +181,14 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     }
 
     private fun unitFeature(unit: MapUnit): Feature = feature(unit.place, unit.key).apply {
-        // Знаки без поворота остаются ровными и на повёрнутой карте, поэтому слой у них свой.
-        val layer = if (unit.turn != null) (if (unit.isMe) ME_TURNED else TURNED) else (if (unit.isMe) ME else UNITS)
-        addStringProperty(LAYER, layer)
-        unit.turn?.let { addNumberProperty(HEADING, it) }
-        addNumberProperty(GAP, shown.labelGap(unit))
+        addBooleanProperty(ME, unit.isMe)
+        addNumberProperty(HEADING, unit.heading ?: 0.0)
+        unit.sign?.let { addStringProperty(VITALS, named(it.name)) }
         unit.label?.let { addStringProperty(LABEL, named(it.key)) }
-        sides[unit.id]?.let { addStringProperty(SIDE, it.name) }
+        labels[unit.id]?.let {
+            addStringProperty(SIDE, it.side.name)
+            addNumberProperty(GAP, it.gap)
+        }
     }
 
     private fun source(id: String) = GeoJsonSource(id).also(style::addSource)
@@ -195,9 +199,10 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         iconIgnorePlacement(true),
     )
 
-    private fun units(layer: String) = signs(layer, UNITS).withFilter(eq(get(LAYER), literal(layer)))
-
-    private fun turned() = arrayOf(iconRotate(get(HEADING)), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP))
+    private fun drops(id: String, mine: Boolean) = signs(id, UNITS).withFilter(eq(get(ME), literal(mine))).withProperties(
+        iconRotate(get(HEADING)),
+        iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+    )
 
     private fun labels(side: LabelSide): SymbolLayer {
         val (anchor, x, y) = when (side) {
@@ -213,9 +218,9 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
             iconAnchor(anchor),
             iconOffset(
                 switchCase(
-                    gapIs(MapScene.NEAR_GAP), offset(MapScene.NEAR_GAP),
+                    gapIs(MapScene.NOSE_GAP), offset(MapScene.NOSE_GAP),
                     gapIs(MapScene.RING_GAP), offset(MapScene.RING_GAP),
-                    offset(MapScene.FAR_GAP),
+                    offset(MapScene.GAP),
                 ),
             ),
             iconAllowOverlap(true),
@@ -229,7 +234,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private fun Viewport.dpOf(place: Place) = toScreen(place).let { Offset((it.x / density).toFloat(), (it.y / density).toFloat()) }
 
     private val MapUnit.key
-        get() = if (isPainted) "$sign/${color.toArgb()}/${heading != null}" else sign.name
+        get() = "unit/$isMe/${color.toArgb()}/${vitals.takeIf { isMe }}/$old/${heading != null}"
     private val MapLabel.key get() = "label/${color.toArgb()}/$text"
     private val MapGroup.key get() = "group/${members.size}/$worst"
     private val MarkerIcon.key
@@ -243,15 +248,13 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         const val SELECTION = "selection"
         const val MARKERS = "markers"
         const val UNITS = "units"
-        const val TURNED = "turned"
+        const val VITALS = "vitals"
         const val ME = "me"
-        const val ME_TURNED = "me-turned"
         const val GROUPS = "groups"
         const val IMAGE = "image"
         const val LABEL = "label"
         const val SIDE = "side"
         const val GAP = "gap"
-        const val LAYER = "layer"
         const val HEADING = "heading"
         const val COLOR = "color"
         const val RING = "ring"

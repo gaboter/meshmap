@@ -24,8 +24,8 @@ import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
 import app.meshmap.design.Label
 import app.meshmap.design.Logo
+import app.meshmap.design.MeIcon
 import app.meshmap.design.MeshmapTheme
-import app.meshmap.design.Sign
 import app.meshmap.design.Size
 import app.meshmap.design.Space
 import app.meshmap.design.Tile
@@ -95,7 +95,7 @@ private fun Callsign(callsign: String, onClick: () -> Unit, modifier: Modifier =
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Sign.Me)
+        MeIcon(MeshmapTheme.colors.self)
         Label(callsign, Modifier.weight(1f, fill = false), style = MeshmapTheme.type.title)
     }
 }

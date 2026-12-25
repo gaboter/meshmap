@@ -1,7 +1,6 @@
 package app.meshmap.feature.tracks
 
 import androidx.compose.ui.graphics.Color
-import app.meshmap.design.Sign
 import app.meshmap.engine.Place
 import app.meshmap.engine.TrackPoint
 import app.meshmap.engine.Vitals
@@ -22,7 +21,7 @@ class PlaybackTest {
         val unit = playback.at(5)
         assertEquals(0.5, unit.place.lat, 1e-9)
         assertEquals(0.0, checkNotNull(unit.heading), 1e-9)
-        assertEquals(Sign.Wounded, playback.at(25).sign)
+        assertEquals(Vitals.Wounded, playback.at(25).vitals)
         assertEquals(4.0, playback.at(100).place.lat, 1e-9)
         assertEquals(0.0, playback.at(-5).place.lat, 1e-9)
     }

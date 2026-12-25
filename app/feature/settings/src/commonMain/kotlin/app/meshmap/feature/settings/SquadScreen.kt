@@ -10,8 +10,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.meshmap.design.ArrowIcon
-import app.meshmap.design.color
 import app.meshmap.design.Caption
 import app.meshmap.design.ColorPicker
 import app.meshmap.design.ColorSheet
@@ -19,11 +17,13 @@ import app.meshmap.design.Glyph
 import app.meshmap.design.Header
 import app.meshmap.design.Icon
 import app.meshmap.design.ListRow
+import app.meshmap.design.MeIcon
 import app.meshmap.design.Screen
 import app.meshmap.design.ScrollColumn
 import app.meshmap.design.Size
 import app.meshmap.design.SplitScreen
 import app.meshmap.design.WideButton
+import app.meshmap.design.color
 import app.meshmap.design.isLandscape
 import app.meshmap.design.plural
 import app.meshmap.engine.Game
@@ -94,7 +94,7 @@ public fun SquadScreen(
 @Composable
 private fun ColorRow(color: UnitColor, onClick: () -> Unit) {
     ListRow("Мой цвет", onClick = onClick, trailing = {
-        ArrowIcon(color.color, size = Size.iconMain)
+        MeIcon(color.color, directed = true, size = Size.iconMain)
         Icon(Glyph.Forward)
     })
 }

@@ -1,7 +1,6 @@
 package app.meshmap.feature.tracks
 
 import androidx.compose.ui.graphics.Color
-import app.meshmap.design.Sign
 import app.meshmap.engine.Place
 import app.meshmap.engine.TrackPoint
 import app.meshmap.engine.Vitals
@@ -37,13 +36,8 @@ internal class Playback(points: List<TrackPoint>) {
         val to = points.getOrNull(index + 1) ?: from
         val share = if (to.at > from.at) ((time - from.at).toDouble() / (to.at - from.at)).coerceIn(0.0, 1.0) else 0.0
         val place = Place(from.place.lat + (to.place.lat - from.place.lat) * share, from.place.lon + (to.place.lon - from.place.lon) * share)
-        val sign = when (from.vitals) {
-            Vitals.Alive -> Sign.Me
-            Vitals.Wounded -> Sign.Wounded
-            Vitals.Dead -> Sign.Dead
-        }
         val towards = if (to != from) from.place to to.place else (points.getOrNull(index - 1) ?: from).place to from.place
-        return MapUnit(id = 0, sign, place, towards.first.bearingTo(towards.second), label = null)
+        return MapUnit(id = 0, place, towards.first.bearingTo(towards.second), vitals = from.vitals, isMe = true)
     }
 
     /** Пройденное ярко, остальное бледно. */

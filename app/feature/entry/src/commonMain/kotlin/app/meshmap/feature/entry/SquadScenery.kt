@@ -3,6 +3,7 @@ package app.meshmap.feature.entry
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -14,9 +15,12 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
+import app.meshmap.design.AllyPainter
+import app.meshmap.design.MePainter
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Sign
 import app.meshmap.design.rememberSignPainter
+import app.meshmap.engine.Vitals
 import app.meshmap.feature.entry.resources.Res
 import app.meshmap.feature.entry.resources.scenery
 import app.meshmap.feature.entry.resources.scenery_day
@@ -24,27 +28,28 @@ import org.jetbrains.compose.resources.painterResource
 
 /** Боец на картинке. Координаты от меня, в точках макета. [wide]: место в горизонтальном виде, если оно другое. */
 private class Figure(
-    val sign: Sign,
     val x: Float,
     val y: Float,
     val heading: Float,
-    val size: Float = 48f,
+    val vitals: Vitals = Vitals.Alive,
     val wide: Offset = Offset(x, y) * 0.8f,
 )
 
-private val ME = Figure(Sign.Me, 0f, 0f, 93f)
-private val KEDR = Figure(Sign.Ally, -75f, -50f, 100f)
-private val LIS = Figure(Sign.Ally, -241f, -44f, 80f)
-private val GROM = Figure(Sign.Ally, -73f, -141f, 150f, wide = Offset(-168f, -168f))
-private val SHUM = Figure(Sign.Ally, 79f, -71f, 55f)
-private val BOR = Figure(Sign.Ally, 64f, 43f, 70f)
-private val DOK = Figure(Sign.Wounded, -23f, 65f, 0f)
-private val SEVER = Figure(Sign.Dead, 17f, 193f, 0f, wide = Offset(49f, 116f))
+private val ME = Figure(0f, 0f, 93f)
+private val KEDR = Figure(-75f, -50f, 100f)
+private val LIS = Figure(-241f, -44f, 80f)
+private val GROM = Figure(-73f, -141f, 150f, wide = Offset(-168f, -168f))
+private val SHUM = Figure(79f, -71f, 55f)
+private val BOR = Figure(64f, 43f, 70f)
+private val DOK = Figure(-23f, 65f, 120f, Vitals.Wounded)
+private val SEVER = Figure(17f, 193f, 20f, Vitals.Dead, wide = Offset(49f, 116f))
 
 private val LINKS = listOf(
     ME to KEDR, ME to SHUM, ME to BOR, ME to DOK, KEDR to LIS, LIS to GROM, DOK to SEVER, SHUM to BOR,
 )
 private val FIGURES = listOf(LIS, KEDR, GROM, SHUM, BOR, DOK, SEVER, ME)
+private const val DROP = 55f
+private const val SIGN = 40f
 private val RANGES = listOf(80f, 150f, 230f)
 
 /** Размер рисунка карты и моё место на нём, в точках макета. */
@@ -56,7 +61,9 @@ private val ME_ON_MAP = Offset(308f, 268f)
 internal fun SquadScenery(landscape: Boolean) {
     val colors = MeshmapTheme.colors
     val map = painterResource(if (colors.night) Res.drawable.scenery else Res.drawable.scenery_day)
-    val painters = FIGURES.associate { it.sign to rememberSignPainter(it.sign) }
+    val me = remember(colors) { MePainter(colors.self, colors) }
+    val ally = remember(colors) { AllyPainter(colors.team, colors.outline) }
+    val signs = listOf(Vitals.Wounded, Vitals.Dead).associateWith { rememberSignPainter(checkNotNull(Sign.of(it))) }
     Canvas(Modifier.fillMaxSize()) {
         val unit = if (landscape) size.height / 393f else size.width / 393f
         val center = if (landscape) Offset(284f, 195f) * unit else Offset(278f * unit, size.height * 0.36f)
@@ -71,7 +78,10 @@ internal fun SquadScenery(landscape: Boolean) {
             drawCircle(colors.own, radius * unit, center, alpha = 0.6f - index * 0.2f, style = Stroke(1.dp.toPx()))
         }
         LINKS.forEach { (a, b) -> drawLine(colors.team, a.position(), b.position(), 1.5.dp.toPx(), alpha = 0.8f) }
-        FIGURES.forEach { drawFigure(painters.getValue(it.sign), it.position(), it.heading, it.size * unit) }
+        FIGURES.forEach { figure ->
+            drawFigure(if (figure === ME) me else ally, figure.position(), figure.heading, DROP * unit)
+            signs[figure.vitals]?.let { drawFigure(it, figure.position(), heading = 0f, SIGN * unit) }
+        }
     }
 }
 

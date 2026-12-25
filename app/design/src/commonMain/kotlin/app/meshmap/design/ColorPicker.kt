@@ -25,7 +25,7 @@ import app.meshmap.preferences.UnitColor
 
 private const val COLUMNS = 5
 
-/** Моя стрелка всех цветов на цвете леса: так её и будет видно в игре. */
+/** Мой знак всех цветов на цвете леса: таким его и будет видно в игре. */
 @Composable
 public fun ColorPicker(selected: UnitColor, onPick: (UnitColor) -> Unit, modifier: Modifier = Modifier) {
     val colors = MeshmapTheme.colors
@@ -44,7 +44,7 @@ public fun ColorPicker(selected: UnitColor, onPick: (UnitColor) -> Unit, modifie
                                 this.selected = chosen
                             },
                         contentAlignment = Alignment.Center,
-                    ) { ArrowIcon(color.color, size = Size.iconMain) }
+                    ) { MeIcon(color.color, directed = true, size = Size.iconMain) }
                 }
                 repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }

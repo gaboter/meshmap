@@ -22,7 +22,7 @@ import app.meshmap.map.MapUnit
 import app.meshmap.map.MarkerIcon
 import app.meshmap.preferences.UnitColor
 
-/** Старше этого кружок становится пустым: место могло измениться. */
+/** Старше этого капля становится пустой: место могло измениться. */
 internal const val FRESH_MS = 60_000L
 
 /** Бойцы ближе этого друг к другу на экране сливаются в один круг, точек. */
@@ -85,33 +85,31 @@ private fun unit(seen: Seen, now: Long, withLabel: Boolean, colors: Palette): Ma
     val (player, place) = seen
     return MapUnit(
         id = player.id,
-        sign = player.sign(now),
         place = place,
         heading = player.heading,
         label = player.callsign?.takeIf { withLabel && it.isNotBlank() }?.let { MapLabel(it, player.vitals.color(alive = colors.text, colors)) },
         color = player.paint,
+        vitals = player.vitals,
+        old = player.isOld(now),
     )
 }
 
-internal fun Player.sign(now: Long): Sign = when (vitals) {
-    Vitals.Wounded -> Sign.Wounded
-    Vitals.Dead -> Sign.Dead
-    Vitals.Alive -> if (now - (placeAt ?: 0) < FRESH_MS) Sign.Ally else Sign.AllyOld
-}
+/** О бойце давно ничего не слышно: место могло измениться. */
+internal fun Player.isOld(now: Long): Boolean = now - (placeAt ?: 0) >= FRESH_MS
 
 /** Цвет, который боец выбрал себе сам. */
 internal val Player.paint: Color get() = UnitColor.of(color).color
 
 private fun selfUnit(state: GameState, game: Game, colors: Palette): MapUnit? = state.self?.let { self ->
-    val vitals = game.self?.vitals ?: Vitals.Alive
-    MapUnit(game.me, if (self.live) Sign.Me else Sign.MeLost, self.place, self.course, label = null, vitals.arrowColor(colors))
-}
-
-/** Цвет моей стрелки на карте и в списке. */
-internal fun Vitals.arrowColor(colors: Palette): Color = when (this) {
-    Vitals.Alive -> colors.self
-    Vitals.Wounded -> colors.medium
-    Vitals.Dead -> colors.dead
+    MapUnit(
+        id = game.me,
+        place = self.place,
+        heading = self.course,
+        color = colors.self,
+        vitals = game.self?.vitals ?: Vitals.Alive,
+        old = !self.live,
+        isMe = true,
+    )
 }
 
 private fun Marker.icon(pictures: Map<String, ImageBitmap>): MarkerIcon =

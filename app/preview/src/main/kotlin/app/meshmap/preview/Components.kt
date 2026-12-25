@@ -13,8 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import app.meshmap.design.ColorSheet
+import androidx.compose.ui.unit.dp
 import app.meshmap.design.ButtonRowPadding
+import app.meshmap.design.ColorSheet
 import app.meshmap.design.Dialog
 import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
@@ -32,20 +33,20 @@ import app.meshmap.design.SwipedRow
 import app.meshmap.design.SwitchRow
 import app.meshmap.design.Tile
 import app.meshmap.design.VitalsIcon
-import app.meshmap.design.color
 import app.meshmap.design.WideButton
+import app.meshmap.design.color
 import app.meshmap.design.mapShadow
 import app.meshmap.engine.Vitals
 import app.meshmap.geo.TileSource
 import app.meshmap.map.Follow
 import app.meshmap.map.LayersSheet
 import app.meshmap.map.MapCamera
+import app.meshmap.map.MapLabel
 import app.meshmap.map.MapRow
 import app.meshmap.map.MapScene
 import app.meshmap.map.MapSurface
 import app.meshmap.map.MapUnit
 import app.meshmap.preferences.UnitColor
-import androidx.compose.ui.unit.dp
 
 /** Общие части интерфейса, которых на готовых экранах ещё нет. */
 internal fun componentShots(): List<Shot> {
@@ -97,13 +98,15 @@ private fun Signs() = Screen("Знаки", {}) {
     }
 }
 
-/** Слева бойцы, которые куда-то идут, справа те же, чей курс неизвестен. */
+/** Жив, ранен и мёртв, свежие и старые данные. Слева я и боец с курсом, справа без него. */
 @Composable
 private fun Headings() {
-    val signs = listOf(Sign.Me, Sign.MeLost, Sign.Ally, Sign.AllyOld, Sign.Wounded)
-    val units = signs.flatMapIndexed { row, sign ->
-        listOf(30.0, null).mapIndexed { column, heading ->
-            MapUnit((row * 2 + column).toLong(), sign, at(120 - row * 60, column * 60), heading, label = null, color = UnitColor.Pink.color)
+    val states = listOf(false, true).flatMap { old -> Vitals.entries.map { it to old } }
+    val kinds = listOf(30.0, null).flatMap { heading -> listOf(true, false).map { it to heading } }
+    val units = states.flatMapIndexed { row, (vitals, old) ->
+        kinds.mapIndexed { column, (isMe, heading) ->
+            val label = MapLabel("Лис", MeshmapTheme.colors.text).takeUnless { isMe }
+            MapUnit(row * 4L + column, at(275 - row * 55, column * 70 - 90), heading, label, UnitColor.Pink.color, vitals, old, isMe)
         }
     }
     MapSurface(MapScene(units = units), remember { MapCamera(Follow.Off) }, null, {}, { _, _ -> }, Modifier.fillMaxSize())

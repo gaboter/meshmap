@@ -2,7 +2,6 @@ package app.meshmap.map
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import app.meshmap.design.Sign
 import app.meshmap.engine.Place
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,29 +14,32 @@ class LabelLayoutTest {
 
     @Test
     fun lonely_label_is_on_the_right() {
-        assertEquals(listOf<LabelSide?>(LabelSide.Right), placeLabels(listOf(LabelledSign(Offset(0f, 0f), label, gap = 24f))))
+        assertEquals(listOf(LabelPlace(LabelSide.Right, 24f)), placeLabels(listOf(LabelledSign(Offset(0f, 0f), label, gap = { 24f }))))
     }
 
     @Test
     fun neighbour_moves_to_the_free_side() {
-        val signs = listOf(LabelledSign(Offset(0f, 0f), label, gap = 24f), LabelledSign(Offset(50f, 0f), label, gap = 24f))
-        assertEquals(listOf<LabelSide?>(LabelSide.Left, LabelSide.Right), placeLabels(signs))
+        val signs = listOf(LabelledSign(Offset(0f, 0f), label, gap = { 24f }), LabelledSign(Offset(50f, 0f), label, gap = { 24f }))
+        assertEquals(listOf(LabelSide.Left, LabelSide.Right), placeLabels(signs).map { it?.side })
     }
 
     @Test
     fun label_of_the_selected_unit_is_outside_the_ring() {
-        val near = MapUnit(1, Sign.Ally, Place(60.0, 30.0), heading = null, label = null)
-        val far = MapUnit(2, Sign.Dead, Place(60.1, 30.0), heading = null, label = null)
-        val calm = MapScene(units = listOf(near, far))
-        assertTrue(calm.labelGap(near) < calm.labelGap(far))
-        val selected = calm.copy(selection = near.place)
-        assertTrue(selected.labelGap(near) > 30f)
-        assertEquals(calm.labelGap(far), selected.labelGap(far))
+        val unit = MapUnit(1, Place(60.0, 30.0), heading = 90.0)
+        assertTrue(MapScene(selection = unit.place).labelGap(unit, LabelSide.Left, bearing = 0.0) > 30f)
+    }
+
+    @Test
+    fun label_makes_room_for_the_nose() {
+        val unit = MapUnit(1, Place(60.0, 30.0), heading = 90.0)
+        fun far(bearing: Double) = LabelSide.entries.filter { MapScene().labelGap(unit, it, bearing) == MapScene.NOSE_GAP }
+        assertEquals(listOf(LabelSide.Right), far(bearing = 0.0))
+        assertEquals(listOf(LabelSide.Above), far(bearing = 90.0))
     }
 
     @Test
     fun label_without_room_disappears() {
         val around = listOf(Offset(40f, 0f), Offset(-40f, 0f), Offset(0f, 34f), Offset(0f, -34f)).map { LabelledSign(it, null) }
-        assertNull(placeLabels(listOf(LabelledSign(Offset(0f, 0f), label, gap = 24f)) + around).first())
+        assertNull(placeLabels(listOf(LabelledSign(Offset(0f, 0f), label, gap = { 24f })) + around).first())
     }
 }
