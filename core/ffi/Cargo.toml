@@ -1,0 +1,14 @@
+[package]
+name = "meshmap-ffi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "meshmap"
+crate-type = ["cdylib"]
+
+[dependencies]
+meshmap-engine.workspace = true
+jni.workspace = true
+serde_json.workspace = true

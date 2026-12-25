@@ -1,0 +1,179 @@
+package app.meshmap.engine
+
+import java.io.File
+import java.util.Base64
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Проверяет стык Kotlin и Rust: все сообщения понятны обеим сторонам. */
+class RustEngineTest {
+
+    private var steadyMs = 1_000L
+    private val files = mutableListOf<File>()
+
+    /** Телефон с одним возможным соединением. */
+    private inner class Phone(callsign: String) {
+        val database: File = File.createTempFile("meshmap", ".db").also(files::add)
+        var engine = RustEngine(database) { steadyMs }
+        var peer: Phone? = null
+        val outbox = ArrayDeque<String>()
+        var service: String? = null
+
+        init {
+            engine.restore()
+            send(Event.SetCallsign(callsign))
+        }
+
+        val game get() = assertNotNull(engine.snapshot().game)
+
+        fun send(event: Event): Refusal? {
+            val outcome = engine.dispatch(event)
+            outcome.actions.forEach {
+                when (it) {
+                    is Action.Send -> outbox += it.data
+                    is Action.StartRadio -> service = it.service
+                    else -> Unit
+                }
+            }
+            return outcome.refusal
+        }
+    }
+
+    private fun link(a: Phone, b: Phone) {
+        a.peer = b
+        b.peer = a
+        a.send(Event.LinkUp(link = 1, outgoing = true, mtu = 247))
+        b.send(Event.LinkUp(link = 1, outgoing = false, mtu = 247))
+    }
+
+    private fun run(seconds: Int, vararg phones: Phone) = repeat(seconds) {
+        steadyMs += 1_000
+        phones.forEach { it.send(Event.Tick) }
+        while (phones.any { it.outbox.isNotEmpty() }) {
+            for (phone in phones) {
+                val packet = phone.outbox.removeFirstOrNull() ?: continue
+                phone.peer?.send(Event.Packet(link = 1, packet))
+            }
+        }
+    }
+
+    @AfterTest
+    fun cleanUp() = files.forEach(File::delete)
+
+    @Test
+    fun `two phones meet and share everything`() {
+        val raven = Phone("Ворон")
+        val fox = Phone("Лис")
+        raven.send(Event.CreateSquad("Северный", durationSecs = 7L * 24 * 60 * 60))
+        assertNull(fox.send(Event.JoinSquad(raven.game.code)))
+        assertEquals(assertNotNull(raven.service), fox.service)
+
+        link(raven, fox)
+        run(20, raven, fox)
+        assertEquals(setOf("Ворон", "Лис"), raven.game.players.mapNotNull { it.callsign }.toSet())
+        assertEquals(raven.game.me, fox.game.captain)
+
+        val now = System.currentTimeMillis()
+        fox.send(Event.LinkRssi(link = 1, rssi = -50))
+        fox.send(Event.Fix(1.0, 2.0, heading = 90.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = now))
+        fox.send(Event.SetVitals(Vitals.Wounded))
+        fox.send(Event.PlaceMarker(1.001, 2.001, MarkerKind.Sniper, lifetimeSecs = 900))
+        raven.send(Event.WatchTrail(fox.game.me, on = true))
+        run(20, raven, fox)
+
+        val seen = raven.game.others.single()
+        assertEquals(Vitals.Wounded, seen.vitals)
+        // Точка пока одна: от неё след дотянется до знака бойца.
+        assertEquals(true to 1, seen.trailOn to seen.trail.single().points.size)
+        assertEquals(1.0, assertNotNull(seen.place).lat, absoluteTolerance = 1e-5)
+        val marker = raven.game.markers.single()
+        assertEquals(MarkerKind.Sniper, marker.kind)
+        assertEquals("Лис", marker.authorCallsign)
+
+        raven.send(Event.ProlongMarker(marker.author, marker.slot, bySecs = 300))
+        run(10, raven, fox)
+        assertTrue(fox.game.markers.single().expiresAt > marker.expiresAt)
+        fox.send(Event.RemoveMarker(marker.slot))
+        run(10, raven, fox)
+        assertTrue(raven.game.markers.isEmpty())
+
+        fox.send(Event.SetColor(12))
+        run(10, raven, fox)
+        assertEquals(12, raven.game.others.single().color)
+    }
+
+    @Test
+    fun `code change and own marker reach the neighbour`() {
+        val raven = Phone("Ворон")
+        val fox = Phone("Лис")
+        raven.send(Event.CreateSquad("Северный", durationSecs = 86_400))
+        fox.send(Event.JoinSquad(raven.game.code))
+        link(raven, fox)
+        run(20, raven, fox)
+        val oldCode = raven.game.code
+        raven.send(Event.ChangeCode())
+        run(20, raven, fox)
+        assertTrue(raven.game.code != oldCode)
+        assertEquals(raven.game.code, fox.game.code)
+
+        val image = ByteArray(3_000) { it.toByte() }
+        fox.send(Event.PlaceOwnMarker(1.0, 2.0, "Склад", Base64.getEncoder().encodeToString(image), lifetimeSecs = 900))
+        run(20, raven, fox)
+        val marker = raven.game.markers.single()
+        assertEquals("Склад", marker.title)
+        assertContentEquals(image, raven.engine.picture(assertNotNull(marker.picture)))
+        assertEquals(1, raven.engine.links().epoch)
+        assertTrue(raven.engine.links().links.single().inStep)
+
+        raven.send(Event.ChangeCode(remove = fox.game.me))
+        run(20, raven, fox)
+        assertTrue(fox.game.lockedOut)
+        assertEquals(1, raven.game.players.size)
+    }
+
+    @Test
+    fun `track is recorded while the game is open`() {
+        val phone = Phone("Кедр")
+        phone.send(Event.OpenSolo)
+        phone.send(Event.RecordTrack(on = true))
+        phone.send(Event.Fix(1.0, 2.0, heading = 0.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = null))
+        phone.send(Event.SetVitals(Vitals.Wounded))
+        assertNotNull(phone.engine.snapshot().recording.startedAt)
+        phone.send(Event.LeaveGame)
+        val track = phone.engine.snapshot().tracks.single()
+        assertEquals(1.0, phone.engine.track(track.id).single().place.lat)
+        phone.send(Event.WatchTrails(on = true))
+        phone.send(Event.DeleteTrack(track.id))
+        assertTrue(phone.engine.snapshot().tracks.isEmpty())
+        phone.engine.close()
+    }
+
+    @Test
+    fun `game survives a restart and can be left and resumed`() {
+        val phone = Phone("Кедр")
+        phone.send(Event.CreateSquad("Южный", durationSecs = 86_400))
+        val id = phone.game.id
+        phone.engine.close()
+        phone.engine = RustEngine(phone.database) { steadyMs }
+        assertTrue(phone.engine.restore().actions.any { it is Action.StartRadio })
+        assertEquals(id, phone.game.id)
+
+        phone.send(Event.LeaveGame)
+        assertNull(phone.engine.snapshot().game)
+        assertEquals(id, phone.engine.snapshot().games.single().id)
+        phone.send(Event.ResumeGame(id))
+        assertEquals("Южный", phone.game.name)
+        phone.send(Event.LeaveGame)
+        phone.send(Event.DeleteGame(id))
+        assertTrue(phone.engine.snapshot().games.isEmpty())
+        phone.send(Event.OpenSolo)
+        assertTrue(phone.game.solo)
+        assertEquals(Refusal.NotAnInvite, phone.send(Event.JoinSquad("https://example.com")))
+        phone.engine.close()
+    }
+}

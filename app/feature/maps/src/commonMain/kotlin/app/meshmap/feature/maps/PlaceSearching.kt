@@ -1,0 +1,105 @@
+package app.meshmap.feature.maps
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.meshmap.atlas.FoundPlace
+import app.meshmap.atlas.SearchResult
+import app.meshmap.design.Empty
+import app.meshmap.design.Glyph
+import app.meshmap.design.Icon
+import app.meshmap.design.ListRow
+import app.meshmap.design.SearchField
+import app.meshmap.design.Radius
+import app.meshmap.design.Size
+import app.meshmap.design.Space
+import app.meshmap.design.isLandscape
+import app.meshmap.design.mapShadow
+import app.meshmap.design.panel
+import app.meshmap.design.scrollbar
+import app.meshmap.map.MapIconButton
+
+/** Результаты под полем поиска или причина, по которой их нет. */
+@Composable
+internal fun FoundPlaces(
+    search: Search,
+    modifier: Modifier = Modifier,
+    note: (FoundPlace) -> String? = { it.note },
+    glyph: Glyph = Glyph.Forward,
+    onPick: (FoundPlace) -> Unit,
+) {
+    val result = (search as? Search.Done)?.result ?: return
+    val list = rememberLazyListState()
+    val places = (result as? SearchResult.Found)?.places.orEmpty()
+    LazyColumn(modifier.scrollbar(list), list, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        items(places) { place ->
+            ListRow(place.title, note = note(place), onClick = { onPick(place) }, trailing = { Icon(glyph) })
+        }
+        if (places.isEmpty()) {
+            item {
+                Empty(
+                    when (result) {
+                        is SearchResult.Found -> "Ничего не нашли"
+                        SearchResult.NoInternet -> "Нет интернета. Без него найдутся только координаты."
+                        SearchResult.Failed -> "Поиск сейчас не отвечает. Попробуйте позже."
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Верх карты: «назад» и поле поиска, под ними найденное. [reserve]: сколько места справа от поля занято другой кнопкой. */
+@Composable
+internal fun SearchOverMap(model: MapsViewModel, hint: String, onPick: (FoundPlace) -> Unit, onBack: () -> Unit, reserve: Dp = 0.dp) {
+    val search by model.search.collectAsStateWithLifecycle()
+    val focus = LocalFocusManager.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val landscape = isLandscape()
+    // В горизонтальном виде поиск не заходит на колонку справа, где главная кнопка.
+    Column(Modifier.padding(end = if (landscape) Size.column + Space.m else 0.dp), Arrangement.spacedBy(Space.s)) {
+        Row(Modifier.padding(end = if (landscape) 0.dp else reserve), Arrangement.spacedBy(Space.s)) {
+            MapIconButton(Glyph.Back, "Назад", { model.forgetSearch(); onBack() })
+            SearchField(
+                value = query,
+                onChange = {
+                    query = it
+                    model.forgetSearch()
+                },
+                hint = hint,
+                onSearch = {
+                    focus.clearFocus()
+                    model.find(query)
+                },
+                modifier = Modifier.mapShadow(RoundedCornerShape(Radius.control)),
+                busy = search == Search.Busy,
+            )
+        }
+        if (search is Search.Done) {
+            Box(Modifier.fillMaxWidth().panel().padding(Space.s)) {
+                FoundPlaces(search) { place ->
+                    query = ""
+                    model.forgetSearch()
+                    onPick(place)
+                }
+            }
+        }
+    }
+}

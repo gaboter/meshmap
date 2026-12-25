@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = ["proto", "crypto", "state", "mesh", "store", "engine", "ffi", "server"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+meshmap-proto = { path = "proto" }
+meshmap-crypto = { path = "crypto" }
+meshmap-state = { path = "state" }
+meshmap-mesh = { path = "mesh" }
+meshmap-store = { path = "store" }
+meshmap-engine = { path = "engine" }
+
+aes = "0.8"
+base64 = "0.22"
+ccm = "0.5"
+curve25519-dalek = "4"
+ed25519-dalek = "2"
+getrandom = "0.2"
+hkdf = "0.12"
+hmac = "0.12"
+jni = { version = "0.21", default-features = false }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

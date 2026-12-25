@@ -1,0 +1,188 @@
+package app.meshmap.engine
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Всё, что ядро знает для экрана. Время в миллисекундах Unix. */
+@Serializable
+public data class Snapshot(
+    val callsign: String? = null,
+    val game: Game? = null,
+    val games: List<GameCard> = emptyList(),
+    val recording: Recording = Recording(),
+    /** Готовые треки, новые сверху. */
+    val tracks: List<TrackCard> = emptyList(),
+)
+
+/** Запись моего трека. */
+@Serializable
+public data class Recording(
+    val on: Boolean = false,
+    /** Записать не вышло: на телефоне нет места. */
+    val failed: Boolean = false,
+    /** `null`, пока нет ни одной точки. */
+    val startedAt: Long? = null,
+    val meters: Double = 0.0,
+)
+
+@Serializable
+public data class TrackCard(
+    val id: Long,
+    val game: Long? = null,
+    val startedAt: Long,
+    val endedAt: Long,
+    val meters: Double,
+)
+
+@Serializable
+public data class TrackPoint(val at: Long, val place: Place, val vitals: Vitals)
+
+/** Что происходит со связью прямо сейчас. */
+@Serializable
+public data class Links(val links: List<Link>, val records: Int, val epoch: Int)
+
+@Serializable
+public data class Link(
+    val peer: Long? = null,
+    val callsign: String? = null,
+    val outgoing: Boolean,
+    /** Соединение с сервером, а не Bluetooth. */
+    val server: Boolean = false,
+    /** Код отряда у соседа такой же. */
+    val inStep: Boolean,
+    val rssi: Int? = null,
+    val ageMs: Long,
+    val sentBytes: Long,
+    val receivedBytes: Long,
+)
+
+@Serializable
+public data class GameCard(
+    val id: Long,
+    val name: String,
+    val openedAt: Long,
+    val endsAt: Long,
+    val canResume: Boolean,
+)
+
+@Serializable
+public data class Game(
+    val id: Long,
+    val name: String,
+    /** Карта без отряда. */
+    val solo: Boolean,
+    /** То, что показывает QR. */
+    val code: String,
+    /** То же ссылкой, если у отряда есть сервер. */
+    val link: String? = null,
+    val server: Server? = null,
+    val me: Long,
+    val captain: Long? = null,
+    /** Код отряда сменился, а мне новый не прислали. */
+    val lockedOut: Boolean = false,
+    /** Следы включены сразу у всех остальных. */
+    val trailsOn: Boolean = false,
+    val myTrailOn: Boolean = false,
+    /** Все участники, включая компьютер отряда. */
+    val players: List<Player>,
+    val markers: List<Marker>,
+) {
+    val self: Player? get() = players.find { it.id == me }
+    val isCaptain: Boolean get() = captain == me
+    val people: List<Player> get() = players.filter { !it.server }
+    val others: List<Player> get() = people.filter { it.id != me }
+}
+
+/** Сервер, с которым этот телефон держит связь. */
+@Serializable
+public data class Server(
+    val card: ServerCard,
+    /** Ключ AES-256 в Base64 для карт и журналов. Меняется вместе с кодом отряда. */
+    val filesKey: String,
+    /** Отряд о сервере знает. */
+    val shared: Boolean,
+    /** Кто рассказал о нём последним. */
+    val sharedBy: Long? = null,
+    /** Сколько записей ждёт, пока связь с сервером вернётся. */
+    val waiting: Int = 0,
+)
+
+@Serializable
+public data class ServerCard(
+    /** Не меняется, даже если у сервера сменился адрес. */
+    val id: String,
+    val name: String,
+    /** Адреса вида `http://192.168.1.20:47800`, пробовать по порядку. */
+    val addresses: List<String>,
+    /** Ключ AES-256 в Base64: им закрывают код отряда, который телефон передаёт компьютеру. */
+    val key: String,
+)
+
+/** Что записано в коде или ссылке. */
+@Serializable
+public data class CodeContent(
+    /** Название отряда. `null`: компьютер ещё без отряда, его передаст телефон. */
+    val squad: String? = null,
+    /** Это тот отряд, который сейчас открыт. */
+    val thisSquad: Boolean,
+    val ended: Boolean,
+    val server: ServerCard? = null,
+)
+
+@Serializable
+public data class Place(val lat: Double, val lon: Double)
+
+@Serializable
+public enum class LinkState {
+    @SerialName("good") Good,
+    @SerialName("weak") Weak,
+}
+
+@Serializable
+public data class Player(
+    val id: Long,
+    val callsign: String? = null,
+    /** Номер цвета в палитре. Больше её длины быть может: номера идут по кругу. */
+    val color: Int = 0,
+    /** Компьютер отряда, а не человек. */
+    val server: Boolean = false,
+    val vitals: Vitals,
+    val vitalsSince: Long? = null,
+    val place: Place? = null,
+    /** Куда человек идёт. `null`: пока неизвестно. */
+    val heading: Double? = null,
+    /** Метры в секунду. */
+    val speed: Double = 0.0,
+    /** Погрешность места, метры. */
+    val accuracy: Double = 0.0,
+    val placeAt: Long? = null,
+    val lastHeard: Long,
+    /** Есть только у тех, с кем прямое соединение. */
+    val link: LinkState? = null,
+    /** След включён. Точек в нём может ещё не быть. */
+    val trailOn: Boolean = false,
+    val trail: List<TrailPiece> = emptyList(),
+)
+
+/** Кусок следа, пройденный без разрывов связи в одном состоянии. */
+@Serializable
+public data class TrailPiece(val vitals: Vitals, val points: List<Place>)
+
+@Serializable
+public data class Marker(
+    val author: Long,
+    val slot: Int,
+    /** `null`: у метки свой рисунок. */
+    val kind: MarkerKind? = null,
+    /** Название своей метки. */
+    val title: String? = null,
+    /** Имя рисунка своей метки. `null`, пока он не пришёл. */
+    val picture: String? = null,
+    val place: Place,
+    val authorCallsign: String? = null,
+    val createdAt: Long,
+    val prolongedAt: Long,
+    val expiresAt: Long,
+) {
+    val id: String get() = "$author-$slot"
+}

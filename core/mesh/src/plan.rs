@@ -1,0 +1,32 @@
+//! Что важнее отправить соседу прямо сейчас.
+
+use meshmap_proto::{CellKey, CellKind};
+use meshmap_state::World;
+
+use crate::Millis;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Priority {
+    rank: u8,
+    /// Не слать новую версию той же ячейки чаще этого.
+    pub spacing: Millis,
+}
+
+/// `wide`: соединение с сервером. Канал у него широкий, а расстояние до него ничего не значит.
+pub(crate) fn priority(world: &World, key: &CellKey, wide: bool) -> Priority {
+    let (rank, spacing) = match key.kind {
+        CellKind::KeyChange | CellKind::Status => (0, 0),
+        CellKind::Position if wide => (2, 5_000),
+        CellKind::Marker | CellKind::Extension => (1, 0),
+        CellKind::Position => match world.distance_to(key.author) {
+            Some(meters) if meters <= 300.0 => (2, 5_000),
+            Some(meters) if meters <= 1_000.0 => (3, 15_000),
+            Some(_) => (4, 45_000),
+            // Сам я места пока не знаю, поэтому судить о важности других нечем.
+            None => (2, 5_000),
+        },
+        CellKind::Vouch | CellKind::Profile | CellKind::Server => (5, 0),
+        CellKind::Picture => (6, 0),
+    };
+    Priority { rank, spacing }
+}

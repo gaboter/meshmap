@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">meshmap</string>
+    <string name="back_again_to_exit">Нажмите «назад» ещё раз, чтобы выйти</string>
+    <string name="journal_not_saved">Журнал не собрался: на телефоне нет места</string>
+    <string name="update_latest">Установлена последняя версия</string>
+    <string name="update_no_answer">Не удалось проверить. Нужен интернет.</string>
+</resources>

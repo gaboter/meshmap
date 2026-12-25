@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>meshmap</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; gap: 12px; padding: 24px; box-sizing: border-box; background: #121414; color: #eceeea; font: 16px/22px system-ui, sans-serif; text-align: center }
+  h1 { margin: 0; font-size: 24px; line-height: 32px }
+  p { margin: 0 auto; max-width: 320px; color: #a9afab }
+  a { margin-top: 12px; padding: 18px 24px; border-radius: 6px; background: #eceeea; color: #141616; font-weight: 600; text-decoration: none }
+</style>
+<h1>Вас зовут в отряд</h1>
+<p id="about">Ссылка откроется в приложении meshmap. Если ничего не произошло, его на этом телефоне нет.</p>
+<a id="open" href="meshmap://open">Открыть в meshmap</a>
+<script>
+  // Код стоит после решётки, браузер его никуда не отправляет.
+  const code = location.hash.slice(1)
+  const button = document.getElementById('open')
+  if (code) button.href = 'meshmap://open#' + code
+  else { document.getElementById('about').textContent = 'В ссылке нет кода. Скопируйте её целиком.'; button.remove() }
+</script>
+</html>

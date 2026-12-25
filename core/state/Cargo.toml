@@ -1,0 +1,9 @@
+[package]
+name = "meshmap-state"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+meshmap-proto.workspace = true
+meshmap-crypto.workspace = true

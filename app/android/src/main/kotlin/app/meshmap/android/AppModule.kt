@@ -1,0 +1,111 @@
+package app.meshmap.android
+
+import android.os.SystemClock
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
+import app.meshmap.atlas.FileMaps
+import app.meshmap.atlas.MapCourier
+import app.meshmap.atlas.MyMaps
+import app.meshmap.atlas.OfflineMaps
+import app.meshmap.atlas.OpenStreetMapSearch
+import app.meshmap.atlas.PlaceSearch
+import app.meshmap.atlas.TileLibrary
+import app.meshmap.atlas.readMbTiles
+import app.meshmap.bluetooth.BleRadio
+import app.meshmap.bluetooth.Radio
+import app.meshmap.engine.RustEngine
+import app.meshmap.feature.entry.EntryViewModel
+import app.meshmap.feature.game.GameViewModel
+import app.meshmap.feature.maps.MapsViewModel
+import app.meshmap.feature.markers.MarkersViewModel
+import app.meshmap.feature.server.ServerViewModel
+import app.meshmap.feature.settings.SettingsViewModel
+import app.meshmap.feature.settings.UpdateViewModel
+import app.meshmap.feature.tracks.TracksViewModel
+import app.meshmap.geo.Coverage
+import app.meshmap.journal.DeviceInfo
+import app.meshmap.journal.FileJournal
+import app.meshmap.journal.Journal
+import app.meshmap.location.GpsNavigator
+import app.meshmap.location.Navigator
+import app.meshmap.map.MapCamera
+import app.meshmap.markers.FileMarkerKits
+import app.meshmap.markers.MarkerKits
+import app.meshmap.preferences.UserPreferences
+import app.meshmap.server.JournalCourier
+import app.meshmap.server.PhoneInfo
+import app.meshmap.server.PastVpn
+import app.meshmap.server.ServerLink
+import app.meshmap.server.WebSocketServerLink
+import app.meshmap.session.DeviceSession
+import app.meshmap.session.GameSession
+import app.meshmap.session.Presence
+import app.meshmap.update.GitHubUpdates
+import app.meshmap.update.Updates
+import app.meshmap.update.isOurUpdate
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
+
+/** Единственное место, где интерфейсы встречаются с теми, кто их выполняет. */
+val appModule = module {
+    single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
+
+    single { DeviceInfo.of(androidContext()) }
+    single { FileJournal(File(androidContext().filesDir, "journal")) }
+    single<Journal> { get<FileJournal>() }
+
+    single<Radio> { BleRadio(androidContext(), get()) }
+    single<Navigator> { GpsNavigator(androidContext(), get()) }
+    single { Presence(androidContext(), get()) }
+    single {
+        val phone = get<DeviceInfo>()
+        WebSocketServerLink(OkHttpClient(), PhoneInfo(phone.device, phone.system, phone.app), get(), get(), get<PastVpn>())
+    }
+    single { PastVpn() }
+    single<ServerLink> { get<WebSocketServerLink>() }
+    single(createdAtStart = true) { JournalCourier(get(), get(), get()) }
+    single(createdAtStart = true) { MapCourier(File(androidContext().filesDir, "from-server"), get<WebSocketServerLink>(), get(), get(), get()) }
+    // Сразу при запуске: если система перезапустила службу, игра должна продолжиться и без экрана.
+    single<GameSession>(createdAtStart = true) {
+        val database = androidContext().getDatabasePath("meshmap.db")
+        val openEngine = {
+            database.parentFile?.mkdirs()
+            RustEngine(database, SystemClock::elapsedRealtime)
+        }
+        DeviceSession(openEngine, get(), get(), get(), get(), get(), get())
+    }
+
+    single {
+        val context = androidContext()
+        UserPreferences(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("settings") })
+    }
+    single<MyMaps> { FileMaps(File(androidContext().filesDir, "maps"), ::readMbTiles, get()) }
+    single<MarkerKits> { FileMarkerKits(File(androidContext().filesDir, "markers"), get()) }
+    single {
+        val context = androidContext()
+        // Папка указана в shared_files.xml.
+        GitHubUpdates(OkHttpClient(), get<DeviceInfo>().app, File(context.cacheDir, "update"), get(), context::isOurUpdate)
+    }
+    single<Updates> { get<GitHubUpdates>() }
+    single<PlaceSearch> { OpenStreetMapSearch() }
+    single { TileLibrary(androidContext(), get()) }
+    single<OfflineMaps> { get<TileLibrary>() }
+    single<Coverage> { get<TileLibrary>().coverage }
+    // Одна на всё приложение: после настроек карта остаётся на том же месте.
+    single { MapCamera() }
+
+    viewModelOf(::EntryViewModel)
+    viewModelOf(::GameViewModel)
+    viewModelOf(::SettingsViewModel)
+    viewModelOf(::UpdateViewModel)
+    viewModelOf(::MapsViewModel)
+    viewModelOf(::TracksViewModel)
+    viewModelOf(::MarkersViewModel)
+    viewModelOf(::ServerViewModel)
+}

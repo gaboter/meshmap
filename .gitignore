@@ -1,0 +1,4 @@
+.claude/
+*.part
+__pycache__/
+/release/

@@ -1,0 +1,18 @@
+[package]
+name = "meshmap-engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "meshmap_engine"
+
+[dependencies]
+meshmap-proto.workspace = true
+meshmap-crypto.workspace = true
+meshmap-state.workspace = true
+meshmap-mesh.workspace = true
+meshmap-store.workspace = true
+base64.workspace = true
+serde.workspace = true
+thiserror.workspace = true

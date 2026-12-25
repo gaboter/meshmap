@@ -1,0 +1,10 @@
+[package]
+name = "meshmap-store"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+meshmap-proto.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,72 @@
+package app.meshmap.geo
+
+import app.meshmap.engine.Place
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.sin
+
+/** Точка экрана, пиксели от левого верхнего угла. */
+public data class ScreenPoint(val x: Double, val y: Double)
+
+/**
+ * Какую часть земли показывает экран. Переводит место в точку экрана и обратно.
+ *
+ * [density]: пикселей в одной точке экрана. [bearing]: куда смотрит верх экрана, градусы от севера.
+ */
+public data class Viewport(
+    val center: Place,
+    val zoom: Double,
+    val bearing: Double,
+    val width: Int,
+    val height: Int,
+    val density: Double,
+) {
+    /** Сколько пикселей занял бы весь мир при этом масштабе. */
+    public val worldSize: Double = TILE_SIZE * density * 2.0.pow(zoom)
+    private val turn = bearing * PI / 180
+
+    public val metersPerPixel: Double get() = EQUATOR_M * cos(center.lat * PI / 180) / worldSize
+
+    public fun toScreen(place: Place): ScreenPoint {
+        val east = (Mercator.x(place.lon) - Mercator.x(center.lon)) * worldSize
+        val south = (Mercator.y(place.lat) - Mercator.y(center.lat)) * worldSize
+        return ScreenPoint(
+            x = width / 2.0 + east * cos(turn) + south * sin(turn),
+            y = height / 2.0 - east * sin(turn) + south * cos(turn),
+        )
+    }
+
+    public fun toPlace(point: ScreenPoint): Place {
+        val dx = point.x - width / 2.0
+        val dy = point.y - height / 2.0
+        val east = dx * cos(turn) - dy * sin(turn)
+        val south = dx * sin(turn) + dy * cos(turn)
+        return Mercator.place(Mercator.x(center.lon) + east / worldSize, Mercator.y(center.lat) + south / worldSize)
+    }
+
+    /** Что видно на экране. У повёрнутой карты это прямоугольник вокруг экрана. */
+    public val bounds: Bounds
+        get() = boundsOf(0.0, 0.0, width.toDouble(), height.toDouble())
+
+    public fun boundsOf(left: Double, top: Double, right: Double, bottom: Double): Bounds = checkNotNull(
+        Bounds.of(listOf(left to top, right to top, right to bottom, left to bottom).map { (x, y) -> toPlace(ScreenPoint(x, y)) }),
+    )
+
+    public companion object {
+        private const val TILE_SIZE = 512.0
+        private const val EQUATOR_M = 40_075_016.686
+
+        /** Масштаб, при котором [bounds] целиком помещаются на экран с полями [padding] пикселей. */
+        public fun zoomToFit(bounds: Bounds, width: Int, height: Int, density: Double, padding: Double): Double {
+            val spanX = (Mercator.x(bounds.east) - Mercator.x(bounds.west)).coerceAtLeast(MIN_SPAN)
+            val spanY = (Mercator.y(bounds.south) - Mercator.y(bounds.north)).coerceAtLeast(MIN_SPAN)
+            val perWidth = (width - padding * 2).coerceAtLeast(1.0) / spanX
+            val perHeight = (height - padding * 2).coerceAtLeast(1.0) / spanY
+            return log2(minOf(perWidth, perHeight) / (TILE_SIZE * density))
+        }
+
+        private const val MIN_SPAN = 1e-9
+    }
+}

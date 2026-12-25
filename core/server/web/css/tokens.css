@@ -1,0 +1,55 @@
+/* Значения из переменных макета, ночная тема. */
+@font-face { font-family: 'Fira Sans Condensed'; font-weight: 400; src: url(/fonts/regular.ttf) }
+@font-face { font-family: 'Fira Sans Condensed'; font-weight: 500; src: url(/fonts/medium.ttf) }
+@font-face { font-family: 'Fira Sans Condensed'; font-weight: 600; src: url(/fonts/semibold.ttf) }
+
+:root {
+  color-scheme: dark;
+
+  --panel: #141616f0;
+  --raised: #262a29;
+  --pressed: #3e4443;
+  --active: #eceeea;
+  --window: #121414;
+  --scrim: #0b0d0db8;
+  --hairline: #eceeea1f;
+  --strong: #eceeea73;
+
+  --text: #eceeea;
+  --secondary: #a9afab;
+  --muted: #8b918d;
+  --on-active: #141616;
+
+  --team: #5bb8f5;
+  --help: #f5b740;
+  --dead: #d8322a;
+  --own: #4cc38a;
+  --own-on-active: #0a7a48;
+  --enemy: #f26352;
+  --outline: #0b0d0d;
+
+  --radius: 6px;
+  --shadow: 0 2px 7px 0 #00000033, 0 2px 6px 2px #00000033;
+
+  --menu: 96px;
+  --side: 400px;
+
+  --title: 600 20px/24px var(--font);
+  --body: 400 16px/22px var(--font);
+  --bold: 500 16px/22px var(--font);
+  --button: 500 15px/18px var(--font);
+  --caption: 500 14px/18px var(--font);
+  --font: 'Fira Sans Condensed', system-ui, sans-serif;
+}
+
+@media (max-width: 1500px) {
+  :root { --side: 352px }
+}
+
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden; background: var(--window); color: var(--text); font: var(--body); user-select: none }
+button, input { font: inherit; color: inherit }
+button { margin: 0; padding: 0; border: 0; background: none; cursor: pointer; text-align: left }
+button:disabled { cursor: default }
+:focus-visible { outline: 2px solid var(--active); outline-offset: 2px }
+h1, h2, p { margin: 0 }

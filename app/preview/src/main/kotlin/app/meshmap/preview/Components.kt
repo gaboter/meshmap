@@ -1,0 +1,110 @@
+package app.meshmap.preview
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import app.meshmap.design.ColorSheet
+import app.meshmap.design.ButtonRowPadding
+import app.meshmap.design.Dialog
+import app.meshmap.design.Glyph
+import app.meshmap.design.Icon
+import app.meshmap.design.IconButton
+import app.meshmap.design.ListRow
+import app.meshmap.design.MeshmapTheme
+import app.meshmap.design.Radius
+import app.meshmap.design.RecordButton
+import app.meshmap.design.Screen
+import app.meshmap.design.ScrollColumn
+import app.meshmap.design.Sign
+import app.meshmap.design.Space
+import app.meshmap.design.SwipeRow
+import app.meshmap.design.SwipedRow
+import app.meshmap.design.SwitchRow
+import app.meshmap.design.Tile
+import app.meshmap.design.VitalsIcon
+import app.meshmap.design.color
+import app.meshmap.design.WideButton
+import app.meshmap.design.mapShadow
+import app.meshmap.engine.Vitals
+import app.meshmap.geo.TileSource
+import app.meshmap.map.Follow
+import app.meshmap.map.LayersSheet
+import app.meshmap.map.MapCamera
+import app.meshmap.map.MapRow
+import app.meshmap.map.MapScene
+import app.meshmap.map.MapSurface
+import app.meshmap.map.MapUnit
+import app.meshmap.preferences.UnitColor
+import androidx.compose.ui.unit.dp
+
+/** Общие части интерфейса, которых на готовых экранах ещё нет. */
+internal fun componentShots(): List<Shot> {
+    val maps = FakeMaps().maps.value
+    val many = List(4) { round -> maps.map { it.copy(id = "$round/${it.id}") } }.flatten()
+    return listOf(
+        Shot("parts") { Parts() },
+        Shot("signs") { Signs() },
+        Shot("swipe") {
+            Screen("Мои карты", {}) {
+                val swiped = remember { SwipedRow(maps[1].id) }
+                maps.forEach { map -> SwipeRow(map.id, swiped, {}) { MapRow(map, {}) } }
+            }
+        },
+        Shot("layers") { Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.outside)) { LayersSheet(TileSource.Map, maps, {}, { _, _ -> }, {}) } },
+        Shot("layers-many") { Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.outside)) { LayersSheet(null, many, {}, { _, _ -> }, {}) } },
+        Shot("my-color") { Screen("Отряд", {}) { ColorSheet(UnitColor.Azure, {}, {}) } },
+        Shot("danger") { Screen("Треки", {}) { Dialog("Удалить запись?", "25 декабря, 12:40", "Удалить", {}, {}, danger = true, glyph = Glyph.Trash) } },
+        Shot("heading") { Headings() },
+    )
+}
+
+@Composable
+private fun Parts() = Screen("Части", {}) {
+    ScrollColumn {
+        ListRow("Идёт запись", note = "2 ч 14 мин, 5,8 км", padding = ButtonRowPadding, trailing = { RecordButton(true, {}) })
+        ListRow("Записать трек", padding = ButtonRowPadding, trailing = { RecordButton(false, {}) })
+        SwitchRow("Включено", true, {})
+        SwitchRow("Выключено", false, {})
+        ListRow("Выйти из отряда", danger = true, onClick = {})
+        WideButton("Удалить", {}, glyph = Glyph.Trash, danger = true)
+        WideButton("Главная", {}, glyph = Glyph.Done, primary = true)
+        WideButton("Крупная", {}, glyph = Glyph.Code, primary = true, large = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Tile(Glyph.Share, "Поделиться", {}, Modifier.weight(1f))
+            Tile(Glyph.Trash, "Удалить", {}, Modifier.weight(1f), danger = true)
+            IconButton(Glyph.Layers, "Слои", {}, Modifier.mapShadow(RoundedCornerShape(Radius.control)))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Signs() = Screen("Знаки", {}) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xl)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m)) { Glyph.entries.forEach { Icon(it) } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m)) { Sign.entries.forEach { Icon(it) } }
+        Row(Modifier.padding(Space.m), Arrangement.spacedBy(Space.xl)) { Vitals.entries.forEach { VitalsIcon(it, 44.dp) } }
+    }
+}
+
+/** Слева бойцы, которые куда-то идут, справа те же, чей курс неизвестен. */
+@Composable
+private fun Headings() {
+    val signs = listOf(Sign.Me, Sign.MeLost, Sign.Ally, Sign.AllyOld, Sign.Wounded)
+    val units = signs.flatMapIndexed { row, sign ->
+        listOf(30.0, null).mapIndexed { column, heading ->
+            MapUnit((row * 2 + column).toLong(), sign, at(120 - row * 60, column * 60), heading, label = null, color = UnitColor.Pink.color)
+        }
+    }
+    MapSurface(MapScene(units = units), remember { MapCamera(Follow.Off) }, null, {}, { _, _ -> }, Modifier.fillMaxSize())
+}

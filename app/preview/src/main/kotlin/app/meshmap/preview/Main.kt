@@ -1,0 +1,273 @@
+package app.meshmap.preview
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.meshmap.atlas.Adding
+import app.meshmap.atlas.AddingFailure
+import app.meshmap.atlas.MapMove
+import app.meshmap.atlas.MyMap
+import app.meshmap.atlas.SearchResult
+import app.meshmap.design.MeshmapTheme
+import app.meshmap.engine.Place
+import app.meshmap.engine.Recording
+import app.meshmap.engine.Snapshot
+import app.meshmap.feature.game.DeviceControls
+import app.meshmap.feature.game.GameScreen
+import app.meshmap.feature.game.GameViewModel
+import app.meshmap.feature.game.LocalDeviceControls
+import app.meshmap.feature.maps.AddMapScreen
+import app.meshmap.feature.maps.FindRegionScreen
+import app.meshmap.feature.maps.MapsScreen
+import app.meshmap.feature.maps.MapsViewModel
+import app.meshmap.feature.maps.MoveMapScreen
+import app.meshmap.feature.maps.MyMapsScreen
+import app.meshmap.feature.maps.OfflineMapsScreen
+import app.meshmap.feature.maps.PickRegionScreen
+import app.meshmap.feature.maps.PlacePictureScreen
+import app.meshmap.feature.maps.SaveMapScreen
+import app.meshmap.feature.settings.Section
+import app.meshmap.feature.settings.SectionNotes
+import app.meshmap.feature.settings.SettingsFrame
+import app.meshmap.feature.tracks.TrackScreen
+import app.meshmap.feature.tracks.TracksScreen
+import app.meshmap.feature.tracks.TracksViewModel
+import app.meshmap.geo.TileSource
+import app.meshmap.geo.Viewport
+import app.meshmap.map.Follow
+import app.meshmap.map.MapCamera
+import app.meshmap.preferences.ThemeChoice
+import app.meshmap.preferences.UserPreferences
+import app.meshmap.preferences.UserSettings
+import app.meshmap.session.GpsStatus
+import app.meshmap.session.RadioStatus
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.skia.EncodedImageFormat
+
+/** Один экран и касания, которые надо сделать перед снимком, в точках макета. */
+internal class Shot(
+    val name: String,
+    val tap: Offset? = null,
+    val hold: Offset? = null,
+    val scale: Int = 100,
+    /** Второе касание, после [tap]. */
+    val then: Offset? = null,
+    /** Строка, которую сдвигают влево раньше всех касаний. */
+    val swipe: Offset? = null,
+    /** Откуда и куда тащат, удержав палец. На снимке он ещё не отпущен. */
+    val drag: Pair<Offset, Offset>? = null,
+    val content: @Composable () -> Unit,
+)
+
+private const val DENSITY = 2f
+private const val FRAME_NS = 16_000_000L
+
+private val nothing = {}
+
+private fun map(
+    name: String,
+    session: FakeSession = FakeSession(Snapshot("Ворон", game)),
+    tap: Offset? = null,
+    hold: Offset? = null,
+    scale: Int = 100,
+    then: Offset? = null,
+    camera: MapCamera = MapCamera(),
+): Shot {
+    val model = GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, camera)
+    return Shot(name, tap, hold, scale, then) { GameScreen(model, nothing, nothing, nothing) }
+}
+
+private val session = FakeSession(Snapshot("Ворон", game))
+private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный", server = null)
+
+private fun maps(adding: Adding? = null, found: SearchResult = foundPlaces, own: List<MyMap> = FakeMaps().maps.value) = MapsViewModel(
+    session, UserPreferences(MemoryStore()), FakeMaps(adding, own), FakeOffline, FakeSearch(found), PartOfMap,
+    MapCamera(Follow.Off, Viewport(Place(0.0, 0.0), 15.0, 0.0, 800, 1600, 2.0)),
+)
+
+/** Карта, которую уже повернули: пальцами или вслед за телефоном. */
+private fun turned(follow: Follow) = MapCamera(follow, Viewport(checkNotNull(game.self?.place), 15.6, 40.0, 800, 1600, 2.0))
+
+/** Подгонка своей карты, которую уже уменьшили и повернули вокруг середины выдуманного мира. */
+private fun moving(name: String, map: MyMap, tap: Offset? = null) = Shot(name, tap) {
+    val turned = MapMove(scale = 0.9, turn = 14.0, dx = 0.0, dy = 0.0)
+    val (x, y) = turned.point(0.5, 0.5)
+    val move = turned.copy(dx = 0.5 - x, dy = 0.5 - y)
+    val moved = map.copy(drawing = move.applyTo(map.original), move = move, opacity = 0.7f)
+    MoveMapScreen(remember { maps().apply { startMoving(moved) } }, nothing)
+}
+
+private fun tracks(snapshot: Snapshot) = TracksViewModel(FakeSession(snapshot), UserPreferences(MemoryStore()), PartOfMap, FakeMaps())
+
+/** Экран настроек рядом с разделами, если есть место. */
+private fun section(
+    name: String,
+    section: Section,
+    tap: Offset? = null,
+    hold: Offset? = null,
+    swipe: Offset? = null,
+    content: @Composable () -> Unit,
+) = Shot(name, tap, hold, swipe = swipe) { SettingsFrame(section, notes, false, {}, {}, nothing, nothing, nothing, content) }
+
+private fun newShots(landscape: Boolean): List<Shot> {
+    val button = if (landscape) Offset(730f, 345f) else Offset(200f, 795f)
+    val row = if (landscape) Offset(500f, 50f) else Offset(160f, 140f)
+    val region = if (landscape) Offset(500f, 170f) else Offset(160f, 545f)
+    val track = if (landscape) Offset(650f, 130f) else Offset(160f, 415f)
+    val delete = if (landscape) Offset(790f, 50f) else Offset(340f, 140f)
+    val layers = if (landscape) Offset(830f, 45f) else Offset(350f, 45f)
+    val recording = Snapshot("Ворон", game.copy(trailsOn = true), recording = Recording(true, false, now - 134 * 60_000L, 5_800.0), tracks = tracks)
+    return listOf(
+        section("maps", Section.Maps) { MapsScreen(TileSource.Map, FakeMaps().maps.value, FakeOffline.regions.value, {}, nothing, nothing, nothing) },
+        section("my-maps", Section.Maps) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
+        section("my-maps-sheet", Section.Maps, tap = row) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
+        section("my-maps-swiped", Section.Maps, swipe = row) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
+        section("my-maps-delete", Section.Maps, swipe = row, tap = delete) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
+        section("my-maps-empty", Section.Maps) { MyMapsScreen(remember { maps(own = emptyList()) }, nothing, nothing, nothing, nothing) },
+        section("my-maps-adding", Section.Maps) {
+            MyMapsScreen(remember { maps(Adding.Working("poligon.kmz", 0.4f)) }, nothing, nothing, nothing, nothing)
+        },
+        section("my-maps-failed", Section.Maps) {
+            MyMapsScreen(remember { maps(Adding.Failed("карта.rmap", AddingFailure.UnknownFormat)) }, nothing, nothing, nothing, nothing)
+        },
+        section("my-maps-space", Section.Maps) {
+            MyMapsScreen(remember { maps(Adding.Failed("poligon.kmz", AddingFailure.NoSpace)) }, nothing, nothing, nothing, nothing)
+        },
+        moving("move-map", FakeMaps().maps.value[0]),
+        moving("move-map-layers", FakeMaps().maps.value[0], tap = layers),
+        moving("move-map-lines", linesMap),
+        section("add-map", Section.Maps) { AddMapScreen(maps(), nothing, nothing, nothing) },
+        Shot("place") { PlacePictureScreen(remember { maps() }, nothing, nothing) },
+        Shot("placed", tap = button) { PlacePictureScreen(remember { maps().apply { startDraft(NoFile) {} } }, nothing, nothing) },
+        Shot("save-map") { SaveMapScreen(maps(), nothing, nothing) },
+        section("offline", Section.Maps) { OfflineMapsScreen(maps(), nothing, nothing, nothing) },
+        section("offline-swiped", Section.Maps, swipe = region) { OfflineMapsScreen(remember { maps() }, nothing, nothing, nothing) },
+        section("offline-delete", Section.Maps, swipe = region, tap = region.copy(x = delete.x)) {
+            OfflineMapsScreen(remember { maps() }, nothing, nothing, nothing)
+        },
+        section("offline-sheet", Section.Maps, tap = region) { OfflineMapsScreen(remember { maps() }, nothing, nothing, nothing) },
+        Shot("find-region") { FindRegionScreen(remember { maps().apply { find("Приоз") } }, nothing, nothing, nothing) },
+        Shot("find-offline") { FindRegionScreen(remember { maps(found = SearchResult.NoInternet).apply { find("Приоз") } }, nothing, nothing, nothing) },
+        Shot("pick-region") { PickRegionScreen(remember { maps() }, nothing, nothing) },
+        section("tracks", Section.Tracks) { TracksScreen(remember { tracks(recording) }, {}, nothing) },
+        section("tracks-swiped", Section.Tracks, swipe = track) { TracksScreen(remember { tracks(recording) }, {}, nothing) },
+        section("tracks-delete", Section.Tracks, swipe = track, tap = track.copy(x = delete.x)) {
+            TracksScreen(remember { tracks(recording) }, {}, nothing)
+        },
+        section("tracks-empty", Section.Tracks) { TracksScreen(remember { tracks(Snapshot("Ворон", solo)) }, {}, nothing) },
+        section("tracks-failed", Section.Tracks) {
+            TracksScreen(remember { tracks(recording.copy(recording = Recording(on = true, failed = true))) }, {}, nothing)
+        },
+        Shot("track", tap = if (landscape) Offset(560f, 335f) else Offset(300f, 670f)) {
+            TrackScreen(remember { tracks(recording) }, tracks[0], nothing)
+        },
+        Shot("track-layers", tap = layers) { TrackScreen(remember { tracks(recording) }, tracks[0], nothing) },
+    )
+}
+
+private fun shots(landscape: Boolean): List<Shot> {
+    val plate = Offset(50f, 60f - 30f)
+    val state = if (landscape) Offset(820f, 90f) else Offset(100f, 800f)
+    val center = if (landscape) Offset(300f, 200f) else Offset(200f, 330f)
+    return listOf(
+        map("map"),
+        map("map-nearby", tap = plate),
+        map("map-crowd", FakeSession(Snapshot("Ворон", crowd)), plate),
+        map("map-colors", FakeSession(Snapshot("Ворон", palette))),
+        map("map-off", FakeSession(Snapshot("Ворон", game), RadioStatus.Off, GpsStatus.Denied, self = null)),
+        map("map-wounded", tap = plate, then = Offset(100f, 305f)),
+        map("map-dead", tap = plate, then = Offset(100f, 130f)),
+        map("map-solo", FakeSession(Snapshot("Ворон", solo)), plate),
+        map("map-vitals", tap = state),
+        map("map-wheel", hold = center),
+        map("map-wheel-edge", hold = Offset(20f, 120f)),
+        map("map-large", tap = plate, scale = 130),
+        map("map-turned", camera = turned(Follow.Off)),
+        map("map-heading", camera = turned(Follow.Heading)),
+    ) + newShots(landscape) + squadShots(landscape) + componentShots() + serverShots(landscape)
+}
+
+/** Рисует экраны в `build/screens`. Светлая тема с окончанием `-day`. Можно назвать нужные: `gradlew :preview:run --args="map entry"`. */
+fun main(args: Array<String>) = runBlocking(Dispatchers.Main) {
+    val folder = File("build/screens").apply { mkdirs() }
+    for ((suffix, width, height) in listOf(Triple("", 393, 851), Triple("-wide", 873, 393))) {
+        for ((theme, ending) in listOf(ThemeChoice.Dark to "", ThemeChoice.Light to "-day")) {
+            shots(landscape = width > height)
+                .filter { args.isEmpty() || it.name in args }
+                .forEach { File(folder, "${it.name}$suffix$ending.png").writeBytes(render(it, theme, width, height)) }
+        }
+    }
+}
+
+private suspend fun render(shot: Shot, theme: ThemeChoice, width: Int, height: Int): ByteArray {
+    val scene = ImageComposeScene((width * DENSITY).toInt(), (height * DENSITY).toInt(), Density(DENSITY)) {
+        CompositionLocalProvider(LocalLifecycleOwner provides AlwaysResumed, LocalDeviceControls provides NoDevices) {
+            MeshmapTheme(UserSettings(shot.scale, theme)) { shot.content() }
+        }
+    }
+    var time = 0L
+    suspend fun run(frames: Int) = repeat(frames) {
+        scene.render(time)
+        time += FRAME_NS
+        delay(1)
+    }
+    try {
+        run(frames = 20)
+        shot.swipe?.let {
+            scene.sendPointerEvent(PointerEventType.Press, it * DENSITY)
+            for (step in 1..10) {
+                scene.sendPointerEvent(PointerEventType.Move, (it - Offset(step * 15f, 0f)) * DENSITY)
+                run(frames = 1)
+            }
+            scene.sendPointerEvent(PointerEventType.Release, (it - Offset(150f, 0f)) * DENSITY)
+            run(frames = 40)
+        }
+        listOfNotNull(shot.tap, shot.then).forEach {
+            scene.sendPointerEvent(PointerEventType.Press, it * DENSITY)
+            run(frames = 2)
+            scene.sendPointerEvent(PointerEventType.Release, it * DENSITY)
+            run(frames = 40)
+        }
+        shot.hold?.let {
+            scene.sendPointerEvent(PointerEventType.Press, it * DENSITY)
+            delay(700)
+            run(frames = 20)
+            scene.sendPointerEvent(PointerEventType.Release, it * DENSITY)
+            run(frames = 10)
+        }
+        shot.drag?.let { (from, to) ->
+            scene.sendPointerEvent(PointerEventType.Press, from * DENSITY)
+            delay(700)
+            run(frames = 5)
+            for (step in 1..10) {
+                scene.sendPointerEvent(PointerEventType.Move, (from + (to - from) * (step / 10f)) * DENSITY)
+                run(frames = 2)
+            }
+        }
+        return checkNotNull(scene.render(time).encodeToData(EncodedImageFormat.PNG)).bytes
+    } finally {
+        scene.close()
+    }
+}
+
+private object AlwaysResumed : LifecycleOwner {
+    override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+}
+
+private object NoDevices : DeviceControls {
+    override fun enableBluetooth() = Unit
+    override fun enableGps() = Unit
+    override fun prepare(withBluetooth: Boolean) = Unit
+}

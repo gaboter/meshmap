@@ -1,0 +1,100 @@
+#map { position: fixed; inset: 0; background: var(--window) }
+#map canvas.over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.maplibregl-control-container { display: none }
+#page > * { position: fixed }
+
+.menu { left: 0; top: 0; bottom: 0; width: var(--menu); display: flex; flex-direction: column; gap: 8px; padding: 16px 8px; background: var(--window) }
+.menu .logo { width: 38px; height: 38px; margin: 4px 21px 14px; flex: none }
+.menu button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 72px; flex: none; border-radius: var(--radius); font: var(--caption) }
+.menu button:hover { background: var(--raised) }
+.menu button.on { background: var(--active); color: var(--on-active) }
+.menu .space { flex: 1 }
+
+.side { left: var(--menu); top: 0; bottom: 0; width: var(--side); display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--panel) }
+h1 { font-size: 24px; line-height: 32px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.top { display: flex; align-items: center; gap: 12px; flex: none }
+.top .hint { margin-top: 4px }
+.side .space { flex: 1 }
+/* Кнопка обновления стоит в одном ряду с заголовком. */
+.update { position: absolute; top: 8px; right: 8px }
+.side:has(> .top:first-child) .update { top: 16px }
+.side > :first-child { padding-right: 44px }
+.scroll { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; margin-right: -12px; padding-right: 12px }
+.scroll.fill { flex: 1 }
+.scroll::-webkit-scrollbar { width: 4px }
+.scroll::-webkit-scrollbar-thumb { border-radius: 2px; background: var(--muted) }
+
+.person { display: flex; align-items: center; gap: 12px; height: 48px; flex: none; padding: 0 12px 0 8px; border-radius: var(--radius); background: var(--raised); font: var(--bold) }
+.person:hover { background: var(--pressed) }
+.person.on { box-shadow: inset 0 0 0 2px var(--active) }
+.person .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left }
+.person .age { font-weight: 400; color: var(--secondary) }
+.person.lost .name { color: var(--secondary) }
+.person .way { width: 38px; display: flex; justify-content: center; color: var(--own) }
+.person .way.weak { color: var(--help) }
+.person .way svg { width: auto }
+
+.plate { left: calc(var(--menu) + var(--side) + 16px); top: 16px; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); font: var(--bold) }
+.plate .good { color: var(--own) }
+.plate .bad { color: var(--enemy) }
+.plate .off { color: var(--muted) }
+.plate svg { width: auto }
+
+.right { right: 16px; top: 16px; display: flex; align-items: flex-start; flex-direction: row-reverse; gap: 16px; pointer-events: none }
+.right > * { pointer-events: auto; box-shadow: var(--shadow) }
+.right .card { width: 360px; max-height: calc(100vh - 32px); overflow-y: auto }
+.zoom { right: 16px; bottom: 24px; display: flex; flex-direction: column; gap: 16px }
+.zoom .square { box-shadow: var(--shadow) }
+.credit { right: 79px; bottom: 8px; font: 400 10px/12px var(--font); color: var(--secondary) }
+.with-time .zoom { bottom: calc(var(--time) + 24px) }
+.with-time .credit { bottom: calc(var(--time) + 8px) }
+
+.notice { left: calc(50% + (var(--menu) + var(--side)) / 2); bottom: 24px; transform: translateX(-50%); max-width: 560px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); font: var(--bold) }
+.with-time .notice { bottom: calc(var(--time) + 24px) }
+
+.scrim { inset: 0; background: var(--scrim); display: grid; place-items: center; overflow: auto }
+.dialog { width: 393px; padding: 16px 16px 20px }
+.dialog .options { margin-top: 8px }
+.dialog .button { height: 76px }
+
+.start { width: 960px; margin: 24px auto }
+.start.one { width: 464px }
+.start .logo { display: block; width: 493px; height: 97px; margin-bottom: 63px }
+.start.one .logo { width: 464px; height: auto }
+.start .cards { display: flex; align-items: flex-start; gap: 32px }
+.start .card { width: 464px }
+.start .card p { color: var(--secondary) }
+@media (max-height: 900px) { .start .logo { margin-bottom: 24px } }
+
+.fullcode { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; background: var(--window); font-size: 28px; line-height: 38px }
+.fullcode .square { position: absolute; right: 16px; top: 16px }
+
+.drop { inset: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 2px dashed var(--active); border-radius: var(--radius); box-shadow: 0 0 0 100vmax var(--scrim); background: var(--scrim); pointer-events: none; font: 600 32px/43px var(--font) }
+.drop p { font: 400 18px/24px var(--font); color: var(--secondary) }
+
+.map-row { display: flex; align-items: center; gap: 12px; min-height: 80px; flex: none; padding: 0 8px; border-radius: var(--radius); background: var(--raised) }
+.map-row .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; height: 80px }
+.map-row:has(.open:hover) { background: var(--pressed) }
+.map-row .words { flex: 1; min-width: 0 }
+.map-row .words b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: var(--bold); word-break: break-word }
+.thumb { width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: 4px; background: var(--window) center/cover; color: var(--muted) }
+.map-row.hidden .thumb { opacity: .5 }
+.map-row.hidden b { color: var(--secondary) }
+
+.slider { display: flex; align-items: center; gap: 16px; height: 76px; flex: none; padding: 0 16px; border-radius: var(--radius); background: var(--raised); font: var(--button) }
+.slider .rail { position: relative; flex: 1; height: 48px; cursor: pointer; touch-action: none }
+.slider .rail::before { content: ''; position: absolute; left: 0; right: 0; top: 22px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--active) var(--at), var(--pressed) var(--at)) }
+.slider .thumb-value { position: absolute; top: 0; left: calc((100% - 50px) * var(--share)); width: 50px; height: 48px; display: grid; place-items: center; border-radius: var(--radius); background: var(--active); color: var(--on-active); box-shadow: var(--shadow); font: var(--caption) }
+
+.step { margin: 8px 0 0; font: var(--bold) }
+.found { display: flex; flex-direction: column; gap: 4px }
+.backgrounds { display: flex; gap: 8px }
+.backgrounds button { flex: 1; padding: 4px 4px 12px; border-radius: var(--radius); background: var(--raised); font: var(--button); text-align: center }
+.backgrounds button.on { background: var(--active); color: var(--on-active) }
+.backgrounds i { display: block; height: 72px; margin-bottom: 10px; border-radius: 4px; background: var(--window) center/cover }
+.backgrounds .none i { background-image: linear-gradient(var(--hairline) 1px, transparent 1px), linear-gradient(90deg, var(--hairline) 1px, transparent 1px); background-size: 22px 22px; background-position: 9px 11px }
+
+.wheel { width: 320px; height: 320px; margin: -160px 0 0 -160px; pointer-events: none }
+.wheel path { fill: var(--panel); stroke: var(--hairline); pointer-events: auto; cursor: pointer }
+.wheel path:hover { fill: var(--pressed) }
+.wheel text { font: var(--caption); fill: var(--text); text-anchor: middle }

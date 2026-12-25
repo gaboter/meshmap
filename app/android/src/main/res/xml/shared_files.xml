@@ -1,0 +1,6 @@
+<paths>
+    <files-path name="maps" path="maps/shared/" />
+    <files-path name="markers" path="markers/shared/" />
+    <files-path name="journal" path="journal/shared/" />
+    <cache-path name="update" path="update/" />
+</paths>

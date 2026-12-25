@@ -1,0 +1,18 @@
+[package]
+name = "meshmap-crypto"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+meshmap-proto.workspace = true
+aes.workspace = true
+base64.workspace = true
+ccm.workspace = true
+curve25519-dalek.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

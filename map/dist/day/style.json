@@ -1,0 +1,572 @@
+{
+ "version": 8,
+ "name": "meshmap day",
+ "sources": {
+  "osm": {
+   "type": "vector",
+   "tiles": [
+    "https://tiles.versatiles.org/tiles/osm/{z}/{x}/{y}"
+   ],
+   "minzoom": 0,
+   "maxzoom": 14,
+   "attribution": "© OpenStreetMap"
+  },
+  "contours": {
+   "type": "vector",
+   "tiles": [
+    "contours://{z}/{x}/{y}"
+   ],
+   "minzoom": 11,
+   "maxzoom": 14
+  }
+ },
+ "sprite": "sprite",
+ "glyphs": "https://tiles.versatiles.org/assets/glyphs/{fontstack}/{range}.pbf",
+ "layers": [
+  {
+   "id": "open",
+   "type": "background",
+   "paint": {
+    "background-color": "#fdfcf6"
+   }
+  },
+  {
+   "id": "scrub",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "land",
+   "paint": {
+    "fill-color": "#eaf4e2"
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "farmland",
+      "scrub",
+      "heath",
+      "allotments",
+      "orchard",
+      "vineyard"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "forest",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "land",
+   "paint": {
+    "fill-color": "#d3eacb",
+    "fill-antialias": false
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "forest"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "trees-day",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "land",
+   "minzoom": 13,
+   "paint": {
+    "fill-pattern": "trees-day",
+    "fill-antialias": false
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "forest"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "swamp",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "land",
+   "paint": {
+    "fill-color": "#b5ddeb",
+    "fill-opacity": 0.6
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "swamp",
+      "bog",
+      "string_bog",
+      "wet_meadow",
+      "marsh"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "contour",
+   "type": "line",
+   "source": "contours",
+   "source-layer": "contours",
+   "minzoom": 12,
+   "paint": {
+    "line-color": "#7c8a74",
+    "line-opacity": 0.45,
+    "line-width": [
+     "match",
+     [
+      "get",
+      "level"
+     ],
+     1,
+     1.4,
+     0.7
+    ]
+   }
+  },
+  {
+   "id": "ocean",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "ocean",
+   "paint": {
+    "fill-color": "#93c9ef"
+   }
+  },
+  {
+   "id": "water",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "water_polygons",
+   "paint": {
+    "fill-color": "#93c9ef"
+   },
+   "filter": [
+    "!=",
+    [
+     "get",
+     "kind"
+    ],
+    "glacier"
+   ]
+  },
+  {
+   "id": "stream",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "water_lines",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#93c9ef",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.4
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     [
+      "match",
+      [
+       "get",
+       "kind"
+      ],
+      "river",
+      1.5,
+      0.7
+     ],
+     15,
+     [
+      "match",
+      [
+       "get",
+       "kind"
+      ],
+      "river",
+      6,
+      2.5
+     ],
+     18,
+     [
+      "match",
+      [
+       "get",
+       "kind"
+      ],
+      "river",
+      18,
+      7
+     ]
+    ]
+   },
+   "filter": [
+    "!=",
+    [
+     "get",
+     "tunnel"
+    ],
+    true
+   ]
+  },
+  {
+   "id": "building",
+   "type": "fill",
+   "source": "osm",
+   "source-layer": "buildings",
+   "minzoom": 13,
+   "paint": {
+    "fill-color": "#8a949e"
+   }
+  },
+  {
+   "id": "path",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "streets",
+   "minzoom": 13,
+   "layout": {
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#727c87",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.4
+     ],
+     [
+      "zoom"
+     ],
+     13,
+     0.8,
+     15,
+     1.6,
+     18,
+     4
+    ],
+    "line-dasharray": [
+     3,
+     1.5
+    ]
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "path",
+      "footway",
+      "steps",
+      "cycleway",
+      "bridleway",
+      "pedestrian"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "rail",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "streets",
+   "paint": {
+    "line-color": "#4f5861",
+    "line-width": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     1,
+     15,
+     2,
+     18,
+     4
+    ],
+    "line-dasharray": [
+     6,
+     2
+    ]
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "rail",
+      "narrow_gauge"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "track",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "streets",
+   "minzoom": 11,
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#727c87",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.4
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     1,
+     15,
+     4,
+     18,
+     12
+    ]
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "track",
+      "service"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "road",
+   "type": "line",
+   "source": "osm",
+   "source-layer": "streets",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#727c87",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.4
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     1,
+     12,
+     2,
+     15,
+     [
+      "match",
+      [
+       "get",
+       "kind"
+      ],
+      [
+       "residential",
+       "unclassified",
+       "living_street"
+      ],
+      7,
+      "tertiary",
+      9,
+      12
+     ],
+     18,
+     [
+      "match",
+      [
+       "get",
+       "kind"
+      ],
+      [
+       "residential",
+       "unclassified",
+       "living_street"
+      ],
+      20,
+      "tertiary",
+      26,
+      34
+     ]
+    ]
+   },
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "residential",
+      "unclassified",
+      "living_street",
+      "tertiary",
+      "secondary",
+      "primary",
+      "trunk",
+      "motorway"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": "water-name",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "water_polygons_labels",
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name_ru"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "noto_sans_regular"
+    ],
+    "text-size": 13,
+    "text-max-width": 7
+   },
+   "paint": {
+    "text-color": "#1a2027",
+    "text-halo-color": "#93c9ef",
+    "text-halo-width": 1.5
+   }
+  },
+  {
+   "id": "peak-name",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "mountain_peaks",
+   "minzoom": 12,
+   "layout": {
+    "text-field": [
+     "concat",
+     [
+      "coalesce",
+      [
+       "get",
+       "name_ru"
+      ],
+      [
+       "get",
+       "name"
+      ],
+      ""
+     ],
+     " ",
+     [
+      "to-string",
+      [
+       "get",
+       "ele"
+      ]
+     ]
+    ],
+    "text-font": [
+     "noto_sans_regular"
+    ],
+    "text-size": 12
+   },
+   "paint": {
+    "text-color": "#1a2027",
+    "text-halo-color": "#d3eacb",
+    "text-halo-width": 1.5
+   }
+  },
+  {
+   "id": "place-name",
+   "type": "symbol",
+   "source": "osm",
+   "source-layer": "place_labels",
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name_ru"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "noto_sans_regular"
+    ],
+    "text-size": 14
+   },
+   "paint": {
+    "text-color": "#1a2027",
+    "text-halo-color": "#eceff2",
+    "text-halo-width": 1.5
+   }
+  }
+ ]
+}

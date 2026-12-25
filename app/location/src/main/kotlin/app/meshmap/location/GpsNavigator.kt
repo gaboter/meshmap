@@ -1,0 +1,235 @@
+@file:SuppressLint("MissingPermission")
+
+package app.meshmap.location
+
+import android.Manifest.permission
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import app.meshmap.journal.Journal
+import app.meshmap.journal.Part
+import app.meshmap.journal.info
+import app.meshmap.journal.warn
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** Место по спутникам. Направление телефона на ходу по движению, иначе по компасу. */
+class GpsNavigator(private val context: Context, private val journal: Journal) : Navigator {
+
+    /** Все изменяемые поля ниже трогает только этот поток. */
+    private val handler = Handler(HandlerThread("meshmap-gps").apply { start() }.looper)
+    private val manager = context.getSystemService(LocationManager::class.java)
+    private val compass = Compass(context, handler, ::onCompass)
+
+    private var wanted = false
+    private var running = false
+    private var compassWanted = false
+    private var satellites = 0
+
+    /** Сколько спутников слышно и сила лучшего сигнала. Под открытым небом обычно 35–45 дБ·Гц. */
+    private var heard = 0
+    private var signal = 0
+    private var lastFixAt = 0L
+
+    /** Когда приёмник в последний раз что-нибудь прислал, хотя бы список спутников без места. */
+    private var lastSignAt = 0L
+
+    override val state = MutableStateFlow<GpsState>(GpsState.Searching(0))
+    override val fix = MutableStateFlow<GpsFix?>(null)
+    override val heading = MutableStateFlow<Double?>(null)
+
+    private val expiry = Runnable { publishState() }
+    private val watchdog = object : Runnable {
+        override fun run() {
+            resubscribeIfSilent(LONG_SILENCE_MS)
+            if (!isFixFresh()) reportSearch()
+            handler.postDelayed(this, LONG_SILENCE_MS)
+        }
+    }
+
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) = onFix(location)
+        override fun onProviderEnabled(provider: String) = publishState()
+        override fun onProviderDisabled(provider: String) = publishState()
+
+        @Deprecated("Вызывается до Android 10, без этого метода приложение там упадёт")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    }
+
+    private val constellation = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            lastSignAt = SystemClock.elapsedRealtime()
+            val all = 0 until status.satelliteCount
+            val used = all.count(status::usedInFix)
+            heard = all.count { status.getCn0DbHz(it) > 0 }
+            signal = all.maxOfOrNull(status::getCn0DbHz)?.toInt() ?: 0
+            // Android 9 между местами присылает и пустые отчёты. Пока место свежее, им не верим.
+            if (used > 0 || !isFixFresh()) satellites = used
+            publishState()
+        }
+    }
+
+    init {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = refresh()
+        }
+        val filter = IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION)
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        refresh()
+    }
+
+    override fun start() = onGpsThread {
+        wanted = true
+        update()
+    }
+
+    override fun stop() = onGpsThread {
+        wanted = false
+        update()
+    }
+
+    override fun setCompassEnabled(enabled: Boolean) = onGpsThread {
+        compassWanted = enabled
+        compass.setRunning(enabled && running)
+    }
+
+    override fun refresh() = onGpsThread {
+        update()
+        resubscribeIfSilent(SHORT_SILENCE_MS)
+    }
+
+    private fun update() {
+        val shouldRun = wanted && isAllowed()
+        if (shouldRun != running) {
+            running = shouldRun
+            handler.removeCallbacks(watchdog)
+            if (shouldRun) {
+                subscribe()
+                handler.postDelayed(watchdog, LONG_SILENCE_MS)
+            } else {
+                unsubscribe()
+            }
+        }
+        compass.setRunning(compassWanted && running)
+        publishState()
+    }
+
+    /**
+     * Система умеет отказать в подписке молча. MIUI так делает, если приложение запустилось
+     * при погашенном экране. Работающий приёмник отчитывается каждую секунду, даже не видя
+     * спутников, поэтому долгая тишина значит, что подписки нет.
+     */
+    private fun resubscribeIfSilent(silenceMs: Long) {
+        if (!running || !LocationManagerCompat.isLocationEnabled(manager)) return
+        if (SystemClock.elapsedRealtime() - lastSignAt < silenceMs) return
+        journal.warn(
+            Part.Gps, "silent", "Приёмник молчит, подписываемся заново",
+            "seconds" to (SystemClock.elapsedRealtime() - lastSignAt) / 1000,
+        )
+        unsubscribe()
+        subscribe()
+    }
+
+    private fun subscribe() {
+        lastSignAt = SystemClock.elapsedRealtime()
+        if (LocationManager.GPS_PROVIDER !in manager.allProviders) return
+        manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, UPDATE_EVERY_MS, 0f, listener, handler.looper)
+        manager.registerGnssStatusCallback(constellation, handler)
+        // Старое место лучше пустой карты: пока спутники не найдены, показываем его.
+        if (fix.value == null) {
+            manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { fix.value = it.toFix() }
+        }
+    }
+
+    private fun unsubscribe() {
+        manager.removeUpdates(listener)
+        manager.unregisterGnssStatusCallback(constellation)
+        satellites = 0
+    }
+
+    private fun onFix(location: Location) {
+        val next = location.toFix()
+        lastFixAt = SystemClock.elapsedRealtime()
+        lastSignAt = lastFixAt
+        compass.moveTo(next)
+        next.course?.let { heading.value = it }
+        setState(GpsState.Found(satellites, next.accuracy))
+        fix.value = next
+        handler.removeCallbacks(expiry)
+        handler.postDelayed(expiry, FIX_LIFETIME_MS)
+    }
+
+    private fun onCompass(value: Double) {
+        // На ходу спутники точнее: телефон может лежать в кармане как угодно.
+        if ((fix.value?.speed ?: 0.0) >= WALKING_SPEED && isFixFresh()) return
+        heading.value = value
+    }
+
+    private fun publishState() {
+        val accuracy = fix.value?.accuracy
+        setState(when {
+            !isAllowed() -> GpsState.Denied
+            !LocationManagerCompat.isLocationEnabled(manager) -> GpsState.Off
+            accuracy == null || !isFixFresh() -> GpsState.Searching(satellites)
+            else -> GpsState.Found(satellites, accuracy)
+        })
+    }
+
+    /** В журнал попадают только перемены: нашли место, потеряли, выключили. */
+    private fun setState(next: GpsState) {
+        if (next::class != state.value::class) {
+            val seen = when (next) {
+                is GpsState.Searching -> next.satellites
+                is GpsState.Found -> next.satellites
+                GpsState.Off, GpsState.Denied -> 0
+            }
+            journal.info(Part.Gps, "state", "GPS: ${next::class.simpleName}", "satellites" to seen)
+        }
+        state.value = next
+    }
+
+    /** По этой записи видно, почему места нет: не слышно спутников совсем или сигнал слишком слабый. */
+    private fun reportSearch() =
+        journal.info(Part.Gps, "search", "Ищем спутники", "heard" to heard, "signal" to signal)
+
+    private fun isFixFresh() = lastFixAt != 0L && SystemClock.elapsedRealtime() - lastFixAt < FIX_LIFETIME_MS
+
+    private fun isAllowed() =
+        ContextCompat.checkSelfPermission(context, permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun onGpsThread(work: () -> Unit) {
+        handler.post(work)
+    }
+
+    private fun Location.toFix() = GpsFix(
+        lat = latitude,
+        lon = longitude,
+        accuracy = accuracy.toDouble(),
+        speed = if (hasSpeed()) speed.toDouble() else 0.0,
+        course = if (hasBearing() && speed >= WALKING_SPEED) bearing.toDouble() else null,
+        gpsTimeMs = time,
+    )
+
+    private companion object {
+        const val UPDATE_EVERY_MS = 1_000L
+        const val FIX_LIFETIME_MS = 15_000L
+        const val SHORT_SILENCE_MS = 5_000L
+        const val LONG_SILENCE_MS = 60_000L
+
+        /** Около 3 км/ч. Медленнее направление по спутникам случайное. */
+        const val WALKING_SPEED = 0.83
+    }
+}

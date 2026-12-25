@@ -1,0 +1,609 @@
+use std::collections::HashSet;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use meshmap_crypto::{Code, Identity, Invite};
+use meshmap_mesh::{LinkId, LinkKind, LinkQuality, Mesh, Output};
+use meshmap_proto::{
+    CellKind, Extension, GeoPoint, Marker, MarkerSign, PictureId, PlayerId, Position, Profile, Record,
+    ServerCard, ServerNote, Stamp, Status, Vitals,
+};
+use meshmap_state::{picture_id, KeyNews, MarkerView, Merge, NewCode, PlayerView, TrailPiece, World};
+use meshmap_store::{GameId, Store, StoreError, StoredGame};
+
+use crate::api::{Action, Fix, Now, Outcome};
+use crate::engine::Role;
+use crate::server::{show_card, CurrentServer, ServerChoice};
+use crate::snapshot::{
+    GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, Place, PlayerSnapshot, ServerSnapshot, TrailSnapshot,
+};
+use crate::tracker::Tracker;
+
+/// Около 3 км/ч.
+const WALKING_SPEED: f64 = 0.83;
+const WALKING_STEP_M: f64 = 2.0;
+const STANDING_STEP_M: f64 = 5.0;
+/// Если место не меняется или GPS молчит, раз в столько секунд напоминаем, что мы на связи.
+const HEARTBEAT_SECS: u32 = 60;
+/// После выхода радио работает ещё немного, чтобы новость успела уйти соседям.
+const FAREWELL_MS: u64 = 2_000;
+const SWEEP_EVERY_SECS: u32 = 60;
+/// Рисунок метки идёт по сети одной записью и не должен занимать канал надолго.
+pub(crate) const MAX_PICTURE_BYTES: usize = 12 * 1024;
+
+/// Открытая игра.
+pub(crate) struct Game {
+    id: GameId,
+    invite: Invite,
+    role: Role,
+    solo: bool,
+    world: World,
+    mesh: Mesh,
+    tracker: Tracker,
+    watched: HashSet<PlayerId>,
+    watch_all: bool,
+    watch_me: bool,
+    server: ServerChoice,
+    server_unsaved: bool,
+    /// Код сменился, на диске ещё прежний.
+    code_unsaved: bool,
+    /// Принято, но ещё не записано на диск.
+    unsaved: Vec<Record>,
+    last_sweep: Stamp,
+    farewell_until: Option<u64>,
+}
+
+impl Game {
+    pub fn open(
+        stored: &StoredGame,
+        invite: Invite,
+        role: Role,
+        callsign: &str,
+        color: Option<u8>,
+        store: &Store,
+        now: Now,
+    ) -> Result<Self, StoreError> {
+        let identity = Identity::from_secret(&stored.identity);
+        let mut game = Self {
+            id: stored.id,
+            solo: stored.solo,
+            world: World::new(&invite, identity),
+            invite,
+            role,
+            mesh: Mesh::default(),
+            tracker: Tracker::default(),
+            watched: HashSet::new(),
+            watch_all: false,
+            watch_me: false,
+            server: ServerChoice::load(store, stored.id)?,
+            server_unsaved: false,
+            code_unsaved: false,
+            unsaved: Vec::new(),
+            last_sweep: Stamp::default(),
+            farewell_until: None,
+        };
+        let stamp = game.stamp(now);
+        for record in store.cells(stored.id)? {
+            game.world.merge(record, stamp);
+        }
+        if game.world.status_of(game.world.me()).is_none() {
+            game.publish(|world| world.publish_status(Status { vitals: Vitals::Alive, since: stamp }, stamp));
+        }
+        game.introduce(callsign, color, Stamp::from_secs(stored.joined), false, now);
+        Ok(game)
+    }
+
+    pub fn id(&self) -> GameId {
+        self.id
+    }
+
+    pub fn is_same_game(&self, invite: &Invite) -> bool {
+        self.invite.is_same_game(invite)
+    }
+
+    pub fn is_solo(&self) -> bool {
+        self.solo
+    }
+
+    pub fn ended(&self, now: Now) -> bool {
+        !self.solo && now.unix_ms / 1000 >= self.invite.ends_at()
+    }
+
+    pub fn is_leaving(&self) -> bool {
+        self.farewell_until.is_some()
+    }
+
+    pub fn farewell_is_over(&self, now: Now) -> bool {
+        self.farewell_until.is_some_and(|until| now.steady_ms >= until || self.mesh.neighbours().next().is_none())
+    }
+
+    pub fn radio(&self) -> Option<Action> {
+        (!self.solo).then(|| Action::StartRadio {
+            service: uuid_text(self.world.network().service_uuid()),
+            me: self.world.me().0,
+        })
+    }
+
+    pub fn vitals(&self) -> Vitals {
+        self.world.status_of(self.world.me()).map_or(Vitals::Alive, |status| status.vitals)
+    }
+
+    // --- Команды игрока
+
+    pub fn rename(&mut self, callsign: &str, color: Option<u8>, now: Now) {
+        let joined = self.world.profile_of(self.world.me()).map_or(self.stamp(now), |profile| profile.joined);
+        self.introduce(callsign, color, joined, false, now);
+    }
+
+    pub fn say_goodbye(&mut self, now: Now) {
+        let me = self.world.me();
+        if let Some(profile) = self.world.profile_of(me).cloned() {
+            self.introduce(&profile.callsign, profile.color, profile.joined, true, now);
+        }
+        self.farewell_until = Some(now.steady_ms + FAREWELL_MS);
+    }
+
+    pub fn set_vitals(&mut self, vitals: Vitals, now: Now) {
+        let stamp = self.stamp(now);
+        self.publish(|world| world.publish_status(Status { vitals, since: stamp }, stamp));
+    }
+
+    pub fn place_marker(&mut self, point: GeoPoint, sign: MarkerSign, lifetime_secs: u32, now: Now) {
+        let stamp = self.stamp(now);
+        let marker = Marker { point, sign, created: stamp, expires: stamp.plus(lifetime_secs), removed: false };
+        self.publish(|world| world.publish_marker(world.free_marker_slot(), marker, stamp));
+    }
+
+    /// Рисунок уходит в сеть один раз, сколько бы меток с ним ни поставили.
+    pub fn share_picture(&mut self, image: Vec<u8>, now: Now) -> PictureId {
+        let id = picture_id(&image);
+        let stamp = self.stamp(now);
+        self.unsaved.extend(self.world.publish_picture(image, stamp));
+        id
+    }
+
+    pub fn picture(&self, id: PictureId) -> Option<Vec<u8>> {
+        self.world.picture(id)
+    }
+
+    pub fn remove_marker(&mut self, slot: u16, now: Now) {
+        let stamp = self.stamp(now);
+        if let Some(view) = self.find_marker(self.world.me(), slot, stamp) {
+            self.publish(|world| world.publish_marker(slot, Marker { removed: true, ..view.marker }, stamp));
+        }
+    }
+
+    pub fn prolong_marker(&mut self, author: PlayerId, slot: u16, by_secs: u32, now: Now) {
+        let stamp = self.stamp(now);
+        if let Some(view) = self.find_marker(author, slot, stamp) {
+            let extension = Extension { owner: author, slot, until: view.expires.plus(by_secs) };
+            self.publish(|world| world.publish_extension(extension, stamp));
+        }
+    }
+
+    pub fn watch_all_trails(&mut self, on: bool) {
+        self.watch_all = on;
+        self.watched.clear();
+    }
+
+    pub fn watch_my_trail(&mut self, on: bool) {
+        self.watch_me = on;
+    }
+
+    pub fn watch_trail(&mut self, player: PlayerId, on: bool) {
+        if player == self.world.me() {
+            return self.watch_my_trail(on);
+        }
+        if self.watch_all && !on {
+            // Выключили одного: у остальных следы остаются.
+            self.watch_all = false;
+            self.watched = self.world.players().into_iter().map(|player| player.id).collect();
+        }
+        if on {
+            self.watched.insert(player);
+        } else {
+            self.watched.remove(&player);
+        }
+    }
+
+    // --- Сервер отряда
+
+    fn current_server(&self) -> Option<CurrentServer> {
+        // Компьютер знает о себе сам, чужие слова ему не указ.
+        let squad = if self.role == Role::Server { None } else { self.world.server() };
+        self.server.current(squad, self.world.me())
+    }
+
+    /// `share`: сразу рассказать отряду. Новичок с этим не спешит: он ещё не знает, что решил отряд.
+    pub fn connect_server(&mut self, card: ServerCard, share: bool, now: Now) {
+        self.server.connect(card, self.stamp(now));
+        self.server_unsaved = true;
+        if share {
+            self.share_server(true, now);
+        }
+    }
+
+    pub fn disconnect_server(&mut self) {
+        if let Some(server) = self.current_server() {
+            self.server.disconnect(server.card.key);
+            self.server_unsaved = true;
+        }
+    }
+
+    pub fn share_server(&mut self, on: bool, now: Now) {
+        let Some(server) = self.current_server() else { return };
+        let allowed = on || server.shared_by == Some(self.world.me()) || self.is_captain(now);
+        if allowed && server.shared_by.is_some() != on {
+            self.publish_server(ServerNote { card: server.card, removed: !on }, now);
+        }
+    }
+
+    /// Компьютер называет свои адреса. Если отряд его уже знает, сразу узнает и новые.
+    pub fn announce_server(&mut self, card: ServerCard, now: Now) {
+        let known = self.world.server().map(|view| view.note);
+        if known.is_some_and(|note| !note.removed && note.card.key == card.key && note.card != card) {
+            self.publish_server(ServerNote { card: card.clone(), removed: false }, now);
+        }
+        self.server.connect(card, self.stamp(now));
+        self.server_unsaved = true;
+    }
+
+    fn publish_server(&mut self, note: ServerNote, now: Now) {
+        let stamp = self.stamp(now);
+        self.publish(|world| world.publish_server(note, stamp));
+    }
+
+    /// Я на связи с сервером, а отряд о нём ещё ни разу не слышал.
+    fn tell_about_server(&mut self, now: Now) {
+        let linked = self.mesh.report(now.steady_ms).iter().any(|link| link.kind == LinkKind::Server && link.in_step);
+        if self.role == Role::Phone && linked && self.world.server().is_none() {
+            self.share_server(true, now);
+        }
+    }
+
+    // --- Код отряда
+
+    pub fn is_captain(&self, now: Now) -> bool {
+        !self.solo && self.world.captain(self.stamp(now)) == Some(self.world.me())
+    }
+
+    /// Мне новый код не прислали: войти можно только заново, уже другим игроком.
+    pub fn is_locked_out(&self, now: Now) -> bool {
+        self.world.key_news(self.stamp(now)) == KeyNews::LockedOut
+    }
+
+    pub fn change_code(&mut self, remove: &[PlayerId], now: Now, outcome: &mut Outcome) {
+        let stamp = self.stamp(now);
+        let NewCode { secret, epoch, .. } = self.world.change_code(remove, stamp);
+        self.enter_code(secret, epoch, now, outcome);
+    }
+
+    /// Догоняет отряд, если капитан сменил код.
+    fn follow_code(&mut self, now: Now, outcome: &mut Outcome) {
+        match self.world.key_news(self.stamp(now)) {
+            KeyNews::Fresh { secret, epoch } => {
+                self.world.adopt_key(&secret, epoch);
+                self.enter_code(secret, epoch, now, outcome);
+            }
+            KeyNews::Rival { removed } => self.change_code(&removed, now, outcome),
+            KeyNews::Nothing | KeyNews::LockedOut => {}
+        }
+    }
+
+    fn enter_code(&mut self, secret: [u8; 32], epoch: u16, now: Now, outcome: &mut Outcome) {
+        self.invite = Invite { secret, epoch, ..self.invite.clone() };
+        self.code_unsaved = true;
+        outcome.changed = true;
+        let outputs = self.mesh.code_changed(&self.world, now.steady_ms);
+        self.apply(outputs, now, outcome);
+    }
+
+    pub fn fix(&mut self, fix: Fix, now: Now, outcome: &mut Outcome) {
+        let position = Position {
+            point: GeoPoint { lat: fix.lat, lon: fix.lon },
+            heading: fix.heading,
+            speed: fix.speed,
+            accuracy: fix.accuracy,
+        };
+        if !position.point.is_valid() {
+            return;
+        }
+        let stamp = self.stamp(now);
+        // На ходу каждый шаг настоящий, а у стоящего человека место дрожит в пределах погрешности.
+        let min_step = if fix.speed >= WALKING_SPEED { WALKING_STEP_M } else { fix.accuracy.max(STANDING_STEP_M) };
+        outcome.changed |= self.world.walk(position.point, stamp, min_step) && self.watch_me;
+        if self.tracker.accept(position, now.steady_ms) {
+            self.publish(|world| world.publish_position(position, stamp));
+            self.pump(now, outcome);
+            outcome.changed = true;
+        }
+    }
+
+    // --- Сеть
+
+    pub fn peer_seen(&mut self, peer: PlayerId, now: Now) {
+        self.mesh.peer_seen(peer, now.steady_ms);
+    }
+
+    pub fn connect_failed(&mut self, peer: PlayerId, now: Now) {
+        self.mesh.connect_failed(peer, now.steady_ms);
+    }
+
+    pub fn link_rssi(&mut self, link: LinkId, rssi: i8) {
+        self.mesh.link_rssi(link, rssi);
+    }
+
+    pub fn link_up(&mut self, link: LinkId, kind: LinkKind, mtu: usize, now: Now, outcome: &mut Outcome) {
+        let outputs = self.mesh.link_up(link, kind, mtu, &self.world, now.steady_ms);
+        self.apply(outputs, now, outcome);
+    }
+
+    pub fn link_down(&mut self, link: LinkId, now: Now, outcome: &mut Outcome) {
+        let outputs = self.mesh.link_down(link, now.steady_ms);
+        self.apply(outputs, now, outcome);
+    }
+
+    pub fn packet(&mut self, link: LinkId, packet: &[u8], now: Now, outcome: &mut Outcome) {
+        let outputs = self.mesh.packet(link, packet, &self.world, now.steady_ms);
+        self.apply(outputs, now, outcome);
+        // Сервер склеивает новости за секунду: иначе каждый пакет одного телефона будил бы все остальные.
+        if self.role == Role::Phone {
+            self.pump(now, outcome);
+        }
+    }
+
+    pub fn pump(&mut self, now: Now, outcome: &mut Outcome) {
+        let outputs = self.mesh.pump(&self.world, now.steady_ms);
+        self.apply(outputs, now, outcome);
+    }
+
+    pub fn tick(&mut self, store: &mut Store, now: Now, outcome: &mut Outcome) -> Result<(), StoreError> {
+        let stamp = self.stamp(now);
+        self.keep_alive(stamp);
+        self.vouch_for_newcomers(stamp);
+        self.tell_about_server(now);
+        let outputs = self.mesh.tick(&self.world, now.steady_ms);
+        self.apply(outputs, now, outcome);
+        self.save(store)?;
+        if stamp.since(self.last_sweep) >= SWEEP_EVERY_SECS {
+            self.last_sweep = stamp;
+            let forgotten = self.world.sweep(stamp);
+            store.delete_cells(self.id, &forgotten)?;
+        }
+        Ok(())
+    }
+
+    pub fn save(&mut self, store: &mut Store) -> Result<(), StoreError> {
+        if self.code_unsaved {
+            let records: Vec<Record> = self.world.records().cloned().collect();
+            store.change_code(self.id, &self.invite.encode(), &records)?;
+            self.code_unsaved = false;
+            self.unsaved.clear();
+        }
+        if self.server_unsaved {
+            self.server.save(store, self.id)?;
+            self.server_unsaved = false;
+        }
+        if !self.unsaved.is_empty() {
+            store.save_cells(self.id, &self.unsaved)?;
+            self.unsaved.clear();
+        }
+        Ok(())
+    }
+
+    // --- Снимок
+
+    pub fn snapshot(&self, now: Now) -> GameSnapshot {
+        let stamp = self.stamp(now);
+        let server = self.current_server();
+        let public = server.as_ref().filter(|server| self.role == Role::Server || server.shared_by.is_some());
+        let code = Code { invite: Some(self.invite.clone()), server: public.map(|server| server.card.clone()) };
+        GameSnapshot {
+            id: self.id.0,
+            name: self.invite.name.clone(),
+            solo: self.solo,
+            code: code.encode(),
+            link: code.link(),
+            server: server.map(|server| self.show_server(server)),
+            me: self.world.me().0,
+            captain: self.world.captain(stamp).filter(|_| !self.solo).map(|id| id.0),
+            locked_out: self.is_locked_out(now),
+            trails_on: self.watch_all,
+            my_trail_on: self.watch_me,
+            players: self.world.players().into_iter().map(|player| self.show_player(player)).collect(),
+            markers: self.world.markers(stamp).into_iter().map(|marker| self.show_marker(marker)).collect(),
+        }
+    }
+
+    fn show_server(&self, server: CurrentServer) -> ServerSnapshot {
+        ServerSnapshot {
+            card: show_card(&server.card),
+            files_key: STANDARD.encode(self.world.keys().files_key()),
+            shared: server.shared_by.is_some(),
+            shared_by: server.shared_by.map(|player| player.0),
+            waiting: self.mesh.waiting_for_server(&self.world),
+        }
+    }
+
+    fn show_player(&self, player: PlayerView) -> PlayerSnapshot {
+        let link = self.mesh.neighbours().find(|(peer, _)| *peer == player.id).map(|(_, quality)| match quality {
+            LinkQuality::Good => LinkState::Good,
+            LinkQuality::Weak => LinkState::Weak,
+        });
+        let trail_on = if player.id == self.world.me() {
+            self.watch_me
+        } else {
+            self.watch_all || self.watched.contains(&player.id)
+        };
+        let trail = if trail_on { self.world.trail_of(player.id) } else { Vec::new() };
+        let position = player.position.map(|(position, _)| position);
+        PlayerSnapshot {
+            id: player.id.0,
+            callsign: player.callsign,
+            color: player.color,
+            server: player.server,
+            vitals: player.vitals.into(),
+            vitals_since: player.vitals_since.map(|since| self.unix_ms(since)),
+            place: position.map(|position| place(position.point)),
+            heading: position.and_then(|position| position.heading),
+            speed: position.map_or(0.0, |position| position.speed),
+            accuracy: position.map_or(0.0, |position| position.accuracy),
+            place_at: player.position.map(|(_, at)| self.unix_ms(at)),
+            last_heard: self.unix_ms(player.last_heard),
+            link,
+            trail_on,
+            trail: trail.into_iter().map(show_trail).collect(),
+        }
+    }
+
+    pub fn links(&self, now: Now) -> LinksSnapshot {
+        let links = self.mesh.report(now.steady_ms).into_iter().map(|link| LinkSnapshot {
+            peer: link.peer.map(|peer| peer.0),
+            callsign: link.peer.and_then(|peer| Some(self.world.profile_of(peer)?.callsign.clone())),
+            outgoing: link.kind == (LinkKind::Bluetooth { outgoing: true }),
+            server: link.kind == LinkKind::Server,
+            in_step: link.in_step,
+            rssi: link.rssi,
+            age_ms: link.age,
+            sent_bytes: link.sent_bytes,
+            received_bytes: link.received_bytes,
+        });
+        LinksSnapshot { links: links.collect(), records: self.world.records().count(), epoch: self.world.epoch() }
+    }
+
+    fn show_marker(&self, view: MarkerView) -> MarkerSnapshot {
+        let (kind, title, picture) = match view.marker.sign {
+            MarkerSign::Common(kind) => (Some(kind.into()), None, None),
+            MarkerSign::Own { picture, title } => (None, Some(title), Some(picture)),
+        };
+        MarkerSnapshot {
+            author: view.author.0,
+            slot: view.slot,
+            kind,
+            title,
+            picture: picture.filter(|id| self.world.has_picture(*id)).map(picture_name),
+            place: place(view.marker.point),
+            author_callsign: self.world.profile_of(view.author).map(|profile| profile.callsign.clone()),
+            created_at: self.unix_ms(view.marker.created),
+            prolonged_at: self.unix_ms(view.prolonged),
+            expires_at: self.unix_ms(view.expires),
+        }
+    }
+
+    // --- Внутреннее
+
+    fn apply(&mut self, outputs: Vec<Output>, now: Now, outcome: &mut Outcome) {
+        for output in outputs {
+            match output {
+                Output::Connect(peer) => outcome.actions.push(Action::Connect { peer: peer.0 }),
+                Output::Disconnect(link) => outcome.actions.push(Action::Disconnect { link: link.0 }),
+                Output::Send { link, packet } => {
+                    outcome.actions.push(Action::Send { link: link.0, data: STANDARD.encode(packet) });
+                }
+                Output::Received { records, .. } => {
+                    let code_news = records.iter().any(|record| record.key.kind == CellKind::KeyChange);
+                    outcome.changed |= self.receive(records, now);
+                    if code_news {
+                        self.follow_code(now, outcome);
+                    }
+                }
+                Output::LinksChanged => outcome.changed = true,
+            }
+        }
+    }
+
+    fn receive(&mut self, records: Vec<Record>, now: Now) -> bool {
+        let stamp = self.stamp(now);
+        let before = self.unsaved.len();
+        for record in records {
+            if self.world.merge(record.clone(), stamp) == Merge::Accepted {
+                self.unsaved.push(record);
+            }
+        }
+        self.unsaved.len() > before
+    }
+
+    fn publish(&mut self, make: impl FnOnce(&mut World) -> Record) {
+        let record = make(&mut self.world);
+        self.unsaved.push(record);
+    }
+
+    fn introduce(&mut self, callsign: &str, color: Option<u8>, joined: Stamp, left: bool, now: Now) {
+        let me = self.world.me();
+        let profile = Profile {
+            public_key: self.world.my_public_key(),
+            joined,
+            left,
+            server: self.role == Role::Server,
+            callsign: trim_callsign(callsign),
+            color,
+        };
+        if self.world.profile_of(me) != Some(&profile) {
+            let stamp = self.stamp(now);
+            self.publish(|world| world.publish_profile(profile, stamp));
+        }
+    }
+
+    fn keep_alive(&mut self, stamp: Stamp) {
+        let me = self.world.me();
+        let silent = self.world.last_heard(me).map_or(true, |heard| stamp.since(heard) >= HEARTBEAT_SECS);
+        if silent {
+            if let Some(status) = self.world.status_of(me) {
+                self.publish(|world| world.publish_status(status, stamp));
+            }
+        }
+    }
+
+    /// Время входа записывает не сам новичок, а первый, кто с ним соединился.
+    fn vouch_for_newcomers(&mut self, stamp: Stamp) {
+        let newcomers: Vec<PlayerId> =
+            self.mesh.neighbours().map(|(peer, _)| peer).filter(|peer| self.world.needs_vouch(*peer)).collect();
+        for newcomer in newcomers {
+            self.publish(|world| world.publish_vouch(newcomer, stamp));
+        }
+    }
+
+    fn find_marker(&self, author: PlayerId, slot: u16, stamp: Stamp) -> Option<MarkerView> {
+        self.world.markers(stamp).into_iter().find(|view| (view.author, view.slot) == (author, slot))
+    }
+
+    fn stamp(&self, now: Now) -> Stamp {
+        let secs = (now.unix_ms / 1000).saturating_sub(u64::from(self.invite.starts_at));
+        Stamp::from_secs(u32::try_from(secs).unwrap_or(u32::MAX))
+    }
+
+    fn unix_ms(&self, stamp: Stamp) -> u64 {
+        (u64::from(self.invite.starts_at) + u64::from(stamp.secs())) * 1000
+    }
+}
+
+fn show_trail(piece: TrailPiece) -> TrailSnapshot {
+    TrailSnapshot { vitals: piece.vitals.into(), points: piece.points.into_iter().map(place).collect() }
+}
+
+fn place(point: GeoPoint) -> Place {
+    Place { lat: point.lat, lon: point.lon }
+}
+
+fn picture_name(id: PictureId) -> String {
+    id.0.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub(crate) fn parse_picture_name(name: &str) -> Option<PictureId> {
+    let bytes = (0..name.len()).step_by(2).map(|at| u8::from_str_radix(name.get(at..at + 2)?, 16).ok());
+    bytes.collect::<Option<Vec<u8>>>()?.try_into().ok().map(PictureId)
+}
+
+/// Обрезает позывной до предела формата, не разрывая букву пополам.
+fn trim_callsign(callsign: &str) -> String {
+    let mut end = callsign.len().min(Profile::MAX_CALLSIGN_BYTES);
+    while !callsign.is_char_boundary(end) {
+        end -= 1;
+    }
+    callsign[..end].to_owned()
+}
+
+fn uuid_text(bytes: [u8; 16]) -> String {
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}

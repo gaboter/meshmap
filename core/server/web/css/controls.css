@@ -1,0 +1,78 @@
+.icon { width: 24px; height: 24px; flex: none; display: block; overflow: visible }
+.icon.big { width: 32px; height: 32px }
+.sign { width: 32px; height: 32px; flex: none; display: block }
+
+/* Широкая кнопка: главная, обычная, опасная. */
+.button {
+  display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; height: 56px; flex: none;
+  padding: 0 16px; border-radius: var(--radius); background: var(--raised); font: var(--button);
+}
+.button:hover, .square:hover, .row.press:hover { background: var(--pressed) }
+.button.main, .square.main { background: var(--active); color: var(--on-active) }
+.button.main:hover, .square.main:hover { background: #fff }
+.button.danger { background: var(--dead) }
+.button.danger:hover { background: #e5473f }
+.button:disabled, .square:disabled { opacity: .4; pointer-events: none }
+.button.low { height: 48px }
+
+.square { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: var(--radius); background: var(--raised) }
+.square.middle { width: 56px; height: 56px }
+.square.large { width: 64px; height: 64px }
+.square.round { border-radius: 50% }
+.square.plain { background: none }
+.square.sunk { background: var(--window) }
+
+.row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; flex: none; padding: 0 16px;
+  border-radius: var(--radius); background: var(--raised); font: var(--bold);
+}
+.row.low { min-height: 56px }
+.row .words { flex: 1; min-width: 0 }
+.row .words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.row .words > .note { white-space: normal }
+.note { font: var(--caption); color: var(--secondary) }
+.hint { font: var(--caption); color: var(--secondary) }
+.error { font: var(--caption); color: var(--enemy) }
+
+.toggle { position: relative; width: 64px; height: 36px; flex: none; border-radius: var(--radius); background: var(--panel); border: 2px solid var(--strong) }
+.toggle::after {
+  content: ''; position: absolute; left: 2px; top: 2px; width: 28px; height: 28px; border-radius: 2px; background: var(--secondary);
+  transition: transform .15s;
+}
+.toggle.on { background: var(--active); border-color: var(--active) }
+.toggle.on::after { background: var(--on-active); transform: translateX(28px) }
+
+.metrics { flex: none; padding: 8px 0; border-radius: var(--radius); background: var(--raised) }
+.metrics div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 16px; color: var(--secondary) }
+.metrics b { font: var(--bold); color: var(--text); text-align: right }
+
+.search { display: flex; align-items: center; gap: 10px; height: 48px; flex: none; padding: 0 16px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--panel) }
+.search:focus-within { border-color: var(--strong) }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none }
+input::placeholder { color: var(--secondary); opacity: 1 }
+
+.field { display: flex; flex-direction: column; gap: 6px; font: var(--caption); color: var(--secondary) }
+.field input {
+  height: 64px; width: 100%; padding: 0 16px; border: 1.5px solid var(--strong); border-radius: var(--radius); outline: 0;
+  background: var(--raised); font: var(--title); color: var(--text); user-select: text;
+}
+.field input:focus { border: 2px solid var(--active); padding: 0 15.5px }
+.field.wrong input { border: 2px solid var(--enemy) }
+
+.card { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--hairline); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow) }
+.card .head { display: flex; align-items: center; gap: 12px }
+.card .head .words { flex: 1; min-width: 0 }
+.card h2 { font: var(--title) }
+
+.qr { display: block; max-width: 100%; height: auto; align-self: center; border-radius: 8px; background: #fff; flex: none }
+.progress { height: 4px; border-radius: 2px; background: var(--pressed); overflow: hidden }
+.progress i { display: block; height: 100%; background: var(--active); transition: width .3s }
+.obstacle { display: grid; gap: 8px; padding: 16px; border-radius: var(--radius); box-shadow: inset 0 0 0 2px var(--help); flex: none }
+.obstacle b { font: var(--bold) }
+.obstacle p { font: var(--caption); color: var(--secondary) }
+.options { display: flex; gap: 8px }
+.options .button { flex: 1; width: auto; padding: 0 8px }
+
+/* Стрелка загорается, когда сервер отправил или принял. */
+.lit { animation: fade 1.2s forwards }
+@keyframes fade { from { opacity: 1 } to { opacity: .55 } }
