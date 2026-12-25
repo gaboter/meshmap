@@ -51,6 +51,7 @@ public fun GameScreen(
     onSettings: () -> Unit,
     onScan: () -> Unit,
     onCreate: () -> Unit,
+    onMyMaps: () -> Unit,
     /** Открыть «Моё состояние»: об этом попросили из уведомления. */
     vitalsAsked: Boolean = false,
     onVitalsShown: () -> Unit = {},
@@ -128,6 +129,8 @@ public fun GameScreen(
                 state = state,
                 server = model.server,
                 onRetryServer = model::retryServer,
+                incoming = model.incoming,
+                onMyMaps = onMyMaps,
                 message = message,
                 camera = model.camera,
                 gridSide = grid?.sideM?.takeIf { it > 0 },

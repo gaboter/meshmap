@@ -10,7 +10,7 @@ public interface MapServer {
     public val files: StateFlow<List<ServerFile>>
 
     /**
-     * Дописывает карту в [into] целыми частями и сообщает, сколько байт уже есть.
+     * Дописывает карту в [into] целыми частями и сообщает, сколько байт уже пришло, вместе с недописанной частью.
      * После обрыва следующий вызов продолжает с недостающей части. Отпечаток не сверяет.
      */
     public suspend fun download(file: ServerFile, into: File, onProgress: (bytes: Long) -> Unit)

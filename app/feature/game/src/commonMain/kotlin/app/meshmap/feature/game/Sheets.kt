@@ -131,16 +131,15 @@ internal fun MarkerSheet(
             MarkerIcon(marker, picture, 44.dp)
             Column(Modifier.weight(1f)) {
                 Label(marker.name, style = MeshmapTheme.type.title, maxLines = 2)
-                if (from != null) {
-                    Label(formatDistance(from.distanceTo(marker.place)), style = MeshmapTheme.type.caption, color = colors.textSecondary)
-                }
+                val left = formatDuration((marker.expiresAt - now).coerceAtLeast(0))
+                Label("Исчезнет через $left", style = MeshmapTheme.type.caption, color = colors.textSecondary)
             }
             if (mine) IconButton(Glyph.Trash, "Убрать метку", onRemove, danger = true)
             IconButton(Glyph.Close, "Закрыть", onDismiss)
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.s), Arrangement.spacedBy(Space.m)) {
             Label(if (mine) "Вы" else marker.authorCallsign ?: "Без позывного", Modifier.weight(1f), MeshmapTheme.type.strong)
-            Label("Исчезнет через ${formatDuration((marker.expiresAt - now).coerceAtLeast(0))}", color = colors.textSecondary)
+            if (from != null) Label(formatDistance(from.distanceTo(marker.place)), color = colors.textSecondary)
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.l), Arrangement.spacedBy(Space.s)) {
             PROLONG_MINUTES.forEach { minutes ->

@@ -159,10 +159,12 @@ public class WebSocketServerLink(
             val seal = seal()
             request("files/${file.id}?from=$first", { get() }) { answer ->
                 val body = answer.body ?: throw IOException("Пустой ответ")
-                seal.openFile(body.byteStream(), first) { part ->
+                val had = out.length()
+                // Запечатанное чуть длиннее самого файла.
+                val counted = CountingStream(body.byteStream()) { onProgress((had + it).coerceAtMost(file.bytes)) }
+                seal.openFile(counted, first) { part ->
                     if (out.length() + part.size > file.bytes) throw IOException("Файл больше обещанного")
                     out.write(part)
-                    onProgress(out.length())
                 }
             }
         }

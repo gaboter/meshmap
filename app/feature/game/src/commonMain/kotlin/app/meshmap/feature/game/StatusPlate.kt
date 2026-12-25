@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.meshmap.atlas.IncomingMap
 import app.meshmap.design.AllyIcon
 import app.meshmap.design.ArrowIcon
 import app.meshmap.design.Glyph
@@ -40,6 +41,7 @@ import app.meshmap.design.Label
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.ServerIcon
 import app.meshmap.design.ServerRow
+import app.meshmap.design.ProgressStrip
 import app.meshmap.design.Sign
 import app.meshmap.design.Size
 import app.meshmap.design.Space
@@ -55,6 +57,9 @@ import app.meshmap.engine.Game
 import app.meshmap.engine.LinkState
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
+import app.meshmap.map.downloadNote
+import app.meshmap.map.mainDownload
+import app.meshmap.map.progress
 import app.meshmap.server.ServerQuality
 import app.meshmap.server.ServerStatus
 import app.meshmap.session.GpsStatus
@@ -69,13 +74,16 @@ private const val WEAK_GPS_M = 15.0
  * Плашка слева сверху: сколько телефонов рядом, спутников и как связь с сервером.
  *
  * Раскрывается в список отряда. Если связь или GPS не работают, вверху списка стоит кнопка, как это исправить.
- * Сама раскрывается, только когда сменился код отряда.
+ * Сама раскрывается, только когда сменился код отряда. Пока качается карта, под значками видно, как это идёт.
  */
 @Composable
 internal fun BoxScope.StatusPlate(
     state: GameState,
     server: StateFlow<ServerStatus?>,
     onRetryServer: () -> Unit,
+    /** Карты, которые сейчас качаются. */
+    downloads: List<IncomingMap>,
+    onMyMaps: () -> Unit,
     gridSide: Int?,
     open: Boolean,
     onToggle: () -> Unit,
@@ -97,9 +105,10 @@ internal fun BoxScope.StatusPlate(
             // Не заходит на главные кнопки внизу и на настройки справа.
             .padding(end = if (landscape) Size.wideButton + Space.m else Size.touch + Space.s, bottom = Size.mainButton + Space.m)
             .floating().animateContentSize()
-            .then(if (twoColumns) Modifier.fillMaxWidth() else if (expanded) Modifier.width(297.dp) else Modifier),
+            .then(if (twoColumns) Modifier.fillMaxWidth() else if (expanded || downloads.isNotEmpty()) Modifier.width(297.dp) else Modifier),
     ) {
         Counters(state, server, gridSide, onToggle)
+        downloads.mainDownload()?.let { DownloadRow(it, others = downloads.size - 1, onMyMaps) }
         if (expanded) {
             val inside = Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp)
             val troubles: (@Composable () -> Unit)? = if (game.lockedOut || fixes.isNotEmpty()) {
@@ -119,6 +128,17 @@ internal fun BoxScope.StatusPlate(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DownloadRow(map: IncomingMap, others: Int, onClick: () -> Unit) {
+    Box(Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp).control(onClick)) {
+        Column(Modifier.fillMaxWidth().padding(start = Space.m, top = Space.s, end = Space.m, bottom = Space.m)) {
+            Label(if (others > 0) "${map.name} и ещё $others" else map.name, style = MeshmapTheme.type.strong)
+            Label(map.downloadNote.orEmpty(), style = MeshmapTheme.type.caption, color = MeshmapTheme.colors.textSecondary)
+        }
+        ProgressStrip(map.progress, Modifier.align(Alignment.BottomStart))
     }
 }
 

@@ -4,6 +4,7 @@ import app.meshmap.engine.MapPlace
 import app.meshmap.engine.ServerCard
 import app.meshmap.journal.Journal
 import app.meshmap.server.ServerStatus.Phase
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -191,7 +192,10 @@ class WebSocketServerLinkTest {
         val progress = mutableListOf<Long>()
         link.download(file, into, progress::add)
         assertContentEquals(server.file, into.readBytes())
-        assertEquals(listOf(Seal.PART.toLong(), Seal.PART * 2L, file.bytes), progress)
+        assertEquals(Seal.PART.toLong() to file.bytes, progress.first() to progress.last())
+        assertEquals(progress.sorted(), progress)
+        // Ход виден и внутри части: на медленной связи она идёт долго.
+        assertTrue(progress.any { it % Seal.PART != 0L && it < file.bytes })
         assertEquals(listOf(0, 1, 1).map { "/files/$fingerprint?from=$it" }, server.asked.toList())
 
         // Готовый файл второй раз не качаем.

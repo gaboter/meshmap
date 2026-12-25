@@ -31,6 +31,7 @@ import app.meshmap.map.MapCamera
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.preferences.UserSettings
 import app.meshmap.session.GameSession
+import app.meshmap.session.RadioStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +82,8 @@ public class MapsViewModel(
     /** Открыт отряд, а не одна карта: есть с кем делиться. */
     public val inSquad: StateFlow<Boolean> =
         session.snapshot.map { it.inSquad }.stateIn(viewModelScope, SharingStarted.Eagerly, session.snapshot.value.inSquad)
+
+    public val radio: StateFlow<RadioStatus> = session.radio
 
     private val sharingFlow = MutableStateFlow<Sharing?>(null)
 
@@ -207,7 +210,10 @@ public class MapsViewModel(
     }
 
     public fun shareWithSquad(map: MyMap) {
-        viewModelScope.launch { sharingFlow.value = incomingMaps.share(map) }
+        viewModelScope.launch {
+            // Без Bluetooth рядом тоже никого, но дело не в этом.
+            sharingFlow.value = if (radio.value == RadioStatus.Ready) incomingMaps.share(map) else Sharing.NoBluetooth
+        }
     }
 
     public fun forgetSharing() {

@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.meshmap.design.BackButton
 import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
 import app.meshmap.design.IconButton
@@ -41,11 +42,15 @@ public fun FloatingButton(name: String, onClick: () -> Unit, modifier: Modifier 
     ) { content() }
 }
 
-/** Квадратная кнопка экрана, который целиком занят картой: «Назад», «Слои». */
+/** Квадратная кнопка экрана, который целиком занят картой, например «Слои». */
 @Composable
 public fun MapIconButton(glyph: Glyph, name: String, onClick: () -> Unit, modifier: Modifier = Modifier, active: Boolean = false) {
     IconButton(glyph, name, onClick, modifier.mapShadow(RoundedCornerShape(Radius.control)), primary = active)
 }
+
+@Composable
+public fun MapBackButton(onBack: () -> Unit, beforeLeaving: () -> Unit = {}): Unit =
+    BackButton(onBack, Modifier.mapShadow(RoundedCornerShape(Radius.control)), beforeLeaving)
 
 /** Некрупная круглая кнопка поверх карты. */
 @Composable

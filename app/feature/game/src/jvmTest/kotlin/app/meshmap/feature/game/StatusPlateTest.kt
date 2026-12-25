@@ -73,7 +73,7 @@ class StatusPlateTest {
             CompositionLocalProvider(LocalDeviceControls provides controls) {
                 MeshmapTheme(UserSettings()) {
                     Box(Modifier.fillMaxSize()) {
-                        StatusPlate(state, MutableStateFlow(null), {}, null, open, { open = !open }, {}, {}, {}, landscape = false)
+                        StatusPlate(state, MutableStateFlow(null), {}, emptyList(), {}, null, open, { open = !open }, {}, {}, {}, landscape = false)
                     }
                 }
             }

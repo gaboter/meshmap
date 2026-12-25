@@ -50,7 +50,7 @@ private fun section(name: String, game: Game, status: ServerStatus?, connecting:
 @Composable
 private fun Map(session: FakeSession) {
     val model = remember { GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, MapCamera()) }
-    GameScreen(model, {}, {}, {})
+    GameScreen(model, {}, {}, {}, {})
 }
 
 private fun map(

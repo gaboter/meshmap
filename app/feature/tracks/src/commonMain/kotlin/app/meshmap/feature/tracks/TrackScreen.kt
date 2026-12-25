@@ -56,6 +56,7 @@ import app.meshmap.engine.TrackPoint
 import app.meshmap.engine.Vitals
 import app.meshmap.map.Follow
 import app.meshmap.map.LayersSheet
+import app.meshmap.map.MapBackButton
 import app.meshmap.map.MapCamera
 import app.meshmap.map.MapCredit
 import app.meshmap.map.MapIconButton
@@ -149,7 +150,7 @@ private fun MapButtons(track: TrackCard, camera: MapCamera, choosing: Boolean, o
     val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
     Box(Modifier.fillMaxSize().windowInsetsPadding(insets).padding(Space.m)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            MapIconButton(Glyph.Back, "Назад", onBack)
+            MapBackButton(onBack)
             if (isLandscape()) {
                 Box(Modifier.floating().height(Size.touch).padding(horizontal = Space.l), Alignment.CenterStart) { Title(track) }
             }

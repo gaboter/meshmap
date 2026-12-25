@@ -37,6 +37,7 @@ import app.meshmap.geo.Mercator
 import app.meshmap.geo.Viewport
 import app.meshmap.map.Follow
 import app.meshmap.map.LayersSheet
+import app.meshmap.map.MapBackButton
 import app.meshmap.map.MapCamera
 import app.meshmap.map.MapIconButton
 import app.meshmap.map.MapScene
@@ -117,7 +118,7 @@ private fun PlacingScreen(
             if (placement == null) {
                 SearchOverMap(model, "Адрес или координаты", { camera.fit(it.bounds) }, onBack, reserve = Size.touch + Space.s)
             } else {
-                MapIconButton(Glyph.Back, "Назад", onBack)
+                MapBackButton(onBack)
             }
             MapIconButton(Glyph.Layers, "Слои", { choosing = !choosing }, Modifier.align(Alignment.TopEnd), active = choosing)
             if (choosing) return@OverMap

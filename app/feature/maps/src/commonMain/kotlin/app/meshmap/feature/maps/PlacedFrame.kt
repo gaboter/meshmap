@@ -41,6 +41,7 @@ import app.meshmap.design.Label
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Space
 import app.meshmap.design.mapShadow
+import app.meshmap.design.yieldToSystemGestures
 import app.meshmap.geo.Mercator
 import app.meshmap.geo.ScreenPoint
 import app.meshmap.geo.Viewport
@@ -122,6 +123,7 @@ private fun Body(placement: Placement, view: Viewport, onChange: (Placement) -> 
                 layout(0, 0) { placeable.place(0, 0) }
             }
             .graphicsLayer { rotationZ = at.turn }
+            .yieldToSystemGestures()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoom, turn ->
                     // Сдвиг приходит в осях самой картинки, а она повёрнута.

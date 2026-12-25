@@ -39,6 +39,7 @@ import app.meshmap.files.rememberFilePicker
 import app.meshmap.files.rememberFileSharer
 import app.meshmap.map.MapRow
 import app.meshmap.map.MapThumbnail
+import app.meshmap.session.RadioStatus
 
 /**
  * [onOpen]: карта уже выбрана, осталось показать игру. [onMove]: осталось открыть [MoveMapScreen].
@@ -52,6 +53,7 @@ public fun MyMapsScreen(
     onMove: () -> Unit,
     onBack: () -> Unit,
     onShared: () -> Unit = {},
+    onEnableBluetooth: () -> Unit = {},
 ) {
     val maps by model.maps.collectAsStateWithLifecycle()
     val incoming by model.incoming.collectAsStateWithLifecycle()
@@ -83,7 +85,7 @@ public fun MyMapsScreen(
     }
 
     AddingFailed(model)
-    SharingAnswer(model, onShared)
+    SharingAnswer(model, onShared, onEnableBluetooth)
     opened?.let { map ->
         AboutMapSheet(
             map = map,
@@ -122,18 +124,18 @@ private fun AboutMapSheet(
         onDismiss,
         header = { SheetHeader(map.name, onDismiss, header, formatDate(map.addedAt)) { MapThumbnail(map.thumbnail, Glyph.Layers) } },
     ) {
-        WideButton("Открыть", closing(onOpen), glyph = Glyph.Map, primary = true)
-        if (map.canMove) WideButton("Изменить положение", closing(onMove), Modifier.padding(top = Space.s), Glyph.Move)
-        WideButton("Поделиться", closing(onShare), Modifier.padding(top = Space.s), Glyph.Share)
+        WideButton("Открыть", closing(onOpen), glyph = Glyph.Map, primary = true, toStart = true)
+        if (map.canMove) WideButton("Изменить положение", closing(onMove), Modifier.padding(top = Space.s), Glyph.Move, toStart = true)
+        WideButton("Поделиться", closing(onShare), Modifier.padding(top = Space.s), Glyph.Share, toStart = true)
         if (onShareWithSquad != null) {
-            WideButton("Поделиться с отрядом", closing(onShareWithSquad), Modifier.padding(top = Space.s), Glyph.People)
+            WideButton("Поделиться с отрядом", closing(onShareWithSquad), Modifier.padding(top = Space.s), Glyph.People, toStart = true)
         }
     }
 }
 
 /** Чем кончилось «Поделиться с отрядом». */
 @Composable
-private fun SharingAnswer(model: MapsViewModel, onShared: () -> Unit) {
+private fun SharingAnswer(model: MapsViewModel, onShared: () -> Unit, onEnableBluetooth: () -> Unit) {
     val sharing by model.sharing.collectAsStateWithLifecycle()
     LaunchedEffect(sharing) {
         if (sharing == Sharing.Sent) {
@@ -143,11 +145,28 @@ private fun SharingAnswer(model: MapsViewModel, onShared: () -> Unit) {
     }
     val (title, text) = when (sharing) {
         null, Sharing.Sent -> return
+        Sharing.NoBluetooth -> return BluetoothNeeded(model, onEnableBluetooth)
         Sharing.NobodyNear -> "Рядом никого нет" to "Карта передаётся по Bluetooth. Подойдите к своим и попробуйте ещё раз."
         Sharing.TooBig -> "Слишком большая карта" to "Карта больше 20 МБ, по Bluetooth её не передать. Отправьте файлом."
         Sharing.Unreadable -> "Карта не отправлена" to "Файл карты не читается. Добавьте её заново."
     }
     Dialog(title, text, "Понятно", model::forgetSharing, model::forgetSharing, dismiss = null)
+}
+
+/** Bluetooth можно включить прямо отсюда. Как только он заработал, окно закрывается. */
+@Composable
+private fun BluetoothNeeded(model: MapsViewModel, onEnable: () -> Unit) {
+    val radio by model.radio.collectAsStateWithLifecycle()
+    val close = model::forgetSharing
+    when (radio) {
+        RadioStatus.Ready -> LaunchedEffect(Unit) { close() }
+        RadioStatus.Off ->
+            Dialog("Bluetooth выключен", "По нему карта передаётся отряду. Включите его и поделитесь ещё раз.", "Включить", onEnable, close, glyph = Glyph.Bluetooth)
+        RadioStatus.Denied ->
+            Dialog("Bluetooth не разрешён", "По нему карта передаётся отряду. Разрешите его и поделитесь ещё раз.", "Разрешить", onEnable, close, glyph = Glyph.Bluetooth)
+        RadioStatus.Unsupported ->
+            Dialog("Bluetooth не поддерживается", "С этого телефона карту можно отправить только файлом.", "Понятно", close, close, dismiss = null)
+    }
 }
 
 /** Откуда взять карту: готовый файл или картинка, которую надо поставить на место. */

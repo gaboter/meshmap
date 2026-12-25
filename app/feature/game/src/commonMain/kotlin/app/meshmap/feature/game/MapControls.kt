@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.meshmap.atlas.IncomingMap
 import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
 import app.meshmap.design.Label
@@ -43,6 +45,7 @@ import app.meshmap.map.Follow
 import app.meshmap.map.MapCamera
 import app.meshmap.map.MapCredit
 import app.meshmap.map.ZoomButtons
+import app.meshmap.map.downloadNote
 import app.meshmap.server.ServerStatus
 import kotlinx.coroutines.flow.StateFlow
 
@@ -52,6 +55,8 @@ internal fun MapControls(
     state: GameState,
     server: StateFlow<ServerStatus?>,
     onRetryServer: () -> Unit,
+    incoming: StateFlow<List<IncomingMap>>,
+    onMyMaps: () -> Unit,
     message: String?,
     camera: MapCamera,
     gridSide: Int?,
@@ -65,12 +70,13 @@ internal fun MapControls(
     onCreate: () -> Unit,
 ) {
     val landscape = isLandscape()
+    val downloads = incoming.collectAsStateWithLifecycle().value.filter { it.downloadNote != null }
     Box(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.m)) {
         if (!sheetOpen) {
             Buttons(state, camera, landscape, onVitals, onSettings)
             if (message != null) Message(message, landscape)
         }
-        StatusPlate(state, server, onRetryServer, gridSide, nearbyOpen, onNearby, onUnit, onScan, onCreate, landscape)
+        StatusPlate(state, server, onRetryServer, downloads, onMyMaps, gridSide, nearbyOpen, onNearby, onUnit, onScan, onCreate, landscape)
     }
 }
 

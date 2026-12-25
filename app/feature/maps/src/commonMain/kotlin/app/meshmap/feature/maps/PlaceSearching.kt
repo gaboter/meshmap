@@ -34,6 +34,7 @@ import app.meshmap.design.isLandscape
 import app.meshmap.design.mapShadow
 import app.meshmap.design.panel
 import app.meshmap.design.scrollbar
+import app.meshmap.map.MapBackButton
 import app.meshmap.map.MapIconButton
 
 /** Результаты под полем поиска или причина, по которой их нет. */
@@ -76,7 +77,7 @@ internal fun SearchOverMap(model: MapsViewModel, hint: String, onPick: (FoundPla
     // В горизонтальном виде поиск не заходит на колонку справа, где главная кнопка.
     Column(Modifier.padding(end = if (landscape) Size.column + Space.m else 0.dp), Arrangement.spacedBy(Space.s)) {
         Row(Modifier.padding(end = if (landscape) 0.dp else reserve), Arrangement.spacedBy(Space.s)) {
-            MapIconButton(Glyph.Back, "Назад", { model.forgetSearch(); onBack() })
+            MapBackButton(onBack, model::forgetSearch)
             SearchField(
                 value = query,
                 onChange = {

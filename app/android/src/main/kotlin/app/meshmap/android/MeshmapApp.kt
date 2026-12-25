@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,6 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.meshmap.atlas.IncomingState
+import app.meshmap.design.LocalToMap
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.isLandscape
 import app.meshmap.engine.Game
@@ -43,6 +45,7 @@ import app.meshmap.feature.entry.FirstLaunchScreen
 import app.meshmap.feature.entry.ScanScreen
 import app.meshmap.feature.entry.SquadsScreen
 import app.meshmap.feature.game.GameScreen
+import app.meshmap.feature.game.LocalDeviceControls
 import app.meshmap.feature.maps.AddMapScreen
 import app.meshmap.feature.maps.FindRegionScreen
 import app.meshmap.feature.maps.MapsScreen
@@ -227,32 +230,36 @@ private fun GameNavigation(
         onLeaveSolo = settings::leave,
         onTurnOff = settings::turnOff,
     )
-    Screens(navigation, Route.Map) {
-        composable<Route.Map> {
-            ExitOnSecondBack()
-            GameScreen(
-                model = koinViewModel(),
-                onSettings = { navigation.open(Route.Settings) },
-                onScan = { navigation.open(Route.Scan) },
-                onCreate = { navigation.open(Route.Create) },
-                vitalsAsked = asked == NotificationPage.Vitals,
-                onVitalsShown = onAnswered,
-            )
-        }
-        composable<Route.Settings> {
-            // В горизонтальном виде рядом с разделами сразу открыт первый.
-            if (isLandscape()) {
-                frame.Top(Section.Maps) { back -> MapsSection(navigation, back) }
-            } else {
-                SettingsScreen(frame.notes, frame.onHelp, frame::open, settings::leave, settings::turnOff, navigation::back)
+    val toMap: () -> Unit = { navigation.popBackStack<Route.Map>(inclusive = false) }
+    CompositionLocalProvider(LocalToMap provides toMap) {
+        Screens(navigation, Route.Map) {
+            composable<Route.Map> {
+                ExitOnSecondBack()
+                GameScreen(
+                    model = koinViewModel(),
+                    onSettings = { navigation.open(Route.Settings) },
+                    onScan = { navigation.open(Route.Scan) },
+                    onCreate = { navigation.open(Route.Create) },
+                    onMyMaps = { navigation.open(Route.MyMaps) },
+                    vitalsAsked = asked == NotificationPage.Vitals,
+                    onVitalsShown = onAnswered,
+                )
             }
+            composable<Route.Settings> {
+                // В горизонтальном виде рядом с разделами сразу открыт первый.
+                if (isLandscape()) {
+                    frame.Top(Section.Maps) { back -> MapsSection(navigation, back) }
+                } else {
+                    SettingsScreen(frame.notes, frame.onHelp, frame::open, settings::leave, settings::turnOff, navigation::back)
+                }
+            }
+            squadScreens(navigation, frame, settings, snapshot, game)
+            serverScreens(navigation, frame, game)
+            mapScreens(navigation, frame)
+            trackScreens(navigation, frame, snapshot)
+            markerScreens(navigation, frame)
+            joinScreens(navigation, onCreated)
         }
-        squadScreens(navigation, frame, settings, snapshot, game)
-        serverScreens(navigation, frame, game)
-        mapScreens(navigation, frame)
-        trackScreens(navigation, frame, snapshot)
-        markerScreens(navigation, frame)
-        joinScreens(navigation, onCreated)
     }
     LaunchedEffect(asked) {
         if (asked == NotificationPage.Vitals) navigation.popBackStack<Route.Map>(inclusive = false)
@@ -422,6 +429,7 @@ private fun NavGraphBuilder.mapScreens(navigation: NavHostController, frame: Set
                 onMove = { navigation.open(Route.MoveMap) },
                 onBack = it,
                 onShared = { Toast.makeText(context, R.string.map_shared, Toast.LENGTH_LONG).show() },
+                onEnableBluetooth = LocalDeviceControls.current::enableBluetooth,
             )
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.meshmap.design.yieldToSystemGestures
 import app.meshmap.engine.Event
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.engine.Place
@@ -45,7 +46,7 @@ public actual fun MapSurface(
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
 
-    AndroidView({ loaded.detached() }, modifier)
+    AndroidView({ loaded.detached() }, modifier.yieldToSystemGestures())
 
     DisposableEffect(map) {
         if (map == null) return@DisposableEffect onDispose {}

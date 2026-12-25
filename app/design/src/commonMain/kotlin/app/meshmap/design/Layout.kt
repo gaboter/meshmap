@@ -61,7 +61,7 @@ public fun Header(
         horizontalArrangement = Arrangement.spacedBy(Space.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(Glyph.Back, "Назад", onBack)
+        BackButton(onBack)
         Column(Modifier.weight(1f)) {
             Label(title, style = MeshmapTheme.type.title, maxLines = 2)
             if (note != null) Label(note, style = MeshmapTheme.type.caption, color = MeshmapTheme.colors.textSecondary)

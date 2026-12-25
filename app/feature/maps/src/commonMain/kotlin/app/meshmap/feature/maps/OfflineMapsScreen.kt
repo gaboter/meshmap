@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.meshmap.atlas.FoundPlace
 import app.meshmap.atlas.OfflineRegion
 import app.meshmap.atlas.RegionState
+import app.meshmap.design.BackButton
 import app.meshmap.design.ButtonRowPadding
 import app.meshmap.design.Dialog
 import app.meshmap.design.Empty
@@ -157,7 +158,6 @@ private fun RegionRow(region: OfflineRegion, swiped: SwipedRow, onOpen: () -> Un
 public fun FindRegionScreen(model: MapsViewModel, onDownload: () -> Unit, onPick: () -> Unit, onBack: () -> Unit) {
     val search by model.search.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    val leave = { model.forgetSearch(); onBack() }
     fun note(place: FoundPlace): String {
         val size = model.sizeOf(place.bounds)
         return listOfNotNull(place.note, if (size.tooBig) "выбрать часть" else "около ${formatSize(size.bytes)}").joinToString()
@@ -183,7 +183,7 @@ public fun FindRegionScreen(model: MapsViewModel, onDownload: () -> Unit, onPick
         Arrangement.spacedBy(Space.s),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            IconButton(Glyph.Back, "Назад", leave)
+            BackButton(onBack, beforeLeaving = model::forgetSearch)
             field()
         }
         FoundPlaces(search, Modifier.fillMaxWidth(), ::note, Glyph.Download, ::pick)

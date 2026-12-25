@@ -6,6 +6,8 @@ import app.meshmap.markers.Choice
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.meshmap.atlas.IncomingMap
+import app.meshmap.atlas.IncomingMaps
 import app.meshmap.atlas.MyMap
 import app.meshmap.atlas.MyMaps
 import app.meshmap.engine.Event
@@ -58,6 +60,7 @@ public class GameViewModel(
     maps: MyMaps,
     public val coverage: Coverage,
     public val camera: MapCamera,
+    incoming: IncomingMaps = IncomingMaps.None,
 ) : ViewModel() {
 
     private val pictures = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
@@ -78,6 +81,9 @@ public class GameViewModel(
 
     /** Меняется с каждым пакетом, поэтому в [state] его нет: иначе с ним пересобиралась бы вся карта. */
     public val server: StateFlow<ServerStatus?> = session.server
+
+    /** Карты, которых на телефоне ещё нет, вместе с теми, что качаются. Тоже меняется часто. */
+    public val incoming: StateFlow<List<IncomingMap>> = incoming.maps
 
     public fun retryServer(): Unit = session.retryServer()
 

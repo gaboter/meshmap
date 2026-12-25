@@ -78,6 +78,7 @@ val appModule = module {
         MapCourier(folder, get<WebSocketServerLink>(), get(), session.snapshot.map { it?.game }, session::request, get(), get())
     }
     single(createdAtStart = true) { MapNotification(androidContext(), get(), get()) }
+    single(createdAtStart = true) { DownloadNotification(androidContext(), get(), get()) }
     // Сразу при запуске: если система перезапустила службу, игра должна продолжиться и без экрана.
     single<GameSession>(createdAtStart = true) {
         val database = androidContext().getDatabasePath("meshmap.db")

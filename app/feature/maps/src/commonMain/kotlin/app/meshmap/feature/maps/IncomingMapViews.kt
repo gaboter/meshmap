@@ -21,15 +21,15 @@ import app.meshmap.design.SwipedRow
 import app.meshmap.design.WideButton
 import app.meshmap.design.formatSize
 import app.meshmap.map.MapThumbnail
+import app.meshmap.map.downloadNote
+import app.meshmap.map.progress
 
 /** Карта, которой на телефоне ещё нет: скачать, продолжить или следить за ходом. */
 @Composable
 internal fun IncomingRow(map: IncomingMap, model: MapsViewModel, swiped: SwipedRow) {
-    val cancel = { model.cancel(map) }
-    when (val state = map.state) {
-        is IncomingState.Loading -> ProgressRow(map.name, progressNote(state.progress, map.bytes), state.progress, cancel)
-        IncomingState.Queued -> ProgressRow(map.name, "Ждёт очереди", 0f, cancel)
-        IncomingState.NoLink -> ProgressRow(map.name, "Ждёт связи с сервером", 0f, cancel)
+    when (map.state) {
+        is IncomingState.Loading, IncomingState.Queued, IncomingState.NoLink ->
+            ProgressRow(map.name, map.downloadNote.orEmpty(), map.progress, { model.cancel(map) })
         IncomingState.Offered -> {
             val from = if (map.onServer) "Есть на сервере" else "Предлагает боец"
             DownloadRow(map, "$from, ${formatSize(map.bytes)}", "Скачать", model, swiped)
@@ -53,13 +53,6 @@ private fun DownloadRow(map: IncomingMap, note: String, action: String, model: M
     if (map.onServer) row() else SwipeRow(map.id, swiped, onDelete = { model.decline(map) }) { row() }
 }
 
-/** «2 из 4 МБ», а если единицы разные, «800 КБ из 4 МБ». */
-internal fun progressNote(progress: Float, bytes: Long): String {
-    val all = formatSize(bytes)
-    val ready = formatSize((bytes * progress.toDouble()).toLong())
-    return "${ready.removeSuffix(all.dropWhile { it != ' ' })} из $all"
-}
-
 /** Боец прислал карту. Окно встаёт поверх любого экрана. Если его закрыть без ответа, карта останется в «Моих картах». */
 @Composable
 public fun MapQuestionDialog(question: MapQuestion, onDownload: () -> Unit, onDecline: () -> Unit, onPostpone: () -> Unit) {
@@ -71,7 +64,7 @@ public fun MapQuestionDialog(question: MapQuestion, onDownload: () -> Unit, onDe
         },
     ) {
         val text = if (question.fromServer) "Скачается с сервера отряда." else "По Bluetooth это может занять много времени. Пока карта качается, оставайтесь рядом."
-        Label("$text Ход виден в «Моих картах».", color = MeshmapTheme.colors.textSecondary, maxLines = 6)
+        Label("$text Ход загрузки будет виден на карте.", color = MeshmapTheme.colors.textSecondary, maxLines = 6)
         WideButton("Скачать", onDownload, Modifier.padding(top = Space.l), Glyph.Download, primary = true)
         WideButton("Отклонить", onDecline, Modifier.padding(top = Space.s))
     }

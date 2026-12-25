@@ -124,7 +124,7 @@ private fun Sections(notes: SectionNotes, selected: Section?, onOpen: (Section) 
 @Composable
 private fun TurnOff(solo: Boolean, onTurnOff: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
-    WideButton("Выйти из приложения", { asking = true }, glyph = Glyph.Power, textColor = MeshmapTheme.colors.enemy)
+    WideButton("Выйти из приложения", { asking = true }, glyph = Glyph.Power, color = MeshmapTheme.colors.enemy)
     if (asking) {
         val text = if (solo) "Чтобы вернуться, откройте его снова." else "Вы пропадёте с карты отряда, пока не откроете его снова. Из отряда вы не выйдете."
         Dialog("Выйти из приложения?", text, "Выйти", onTurnOff, { asking = false }, danger = true)

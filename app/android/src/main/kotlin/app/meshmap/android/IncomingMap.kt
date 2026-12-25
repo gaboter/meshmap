@@ -61,13 +61,10 @@ class MapNotification(private val context: Context, incoming: IncomingMaps, scop
         .setSmallIcon(app.meshmap.session.R.drawable.ic_session)
         .setContentTitle(question.title)
         .setContentText("${question.name}, ${formatSize(question.bytes)}")
-        .setContentIntent(open())
+        .setContentIntent(context.openApp(ID))
         .setAutoCancel(true)
         .setOnlyAlertOnce(true)
         .build()
-
-    private fun open(): PendingIntent? = context.packageManager.getLaunchIntentForPackage(context.packageName)
-        ?.let { PendingIntent.getActivity(context, ID, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
 
     private companion object {
         /** Первый номер занят уведомлением игры. */
@@ -75,3 +72,7 @@ class MapNotification(private val context: Context, incoming: IncomingMaps, scop
         const val CHANNEL = "maps"
     }
 }
+
+/** Нажатие на уведомление открывает приложение там, где его оставили. */
+internal fun Context.openApp(code: Int): PendingIntent? = packageManager.getLaunchIntentForPackage(packageName)
+    ?.let { PendingIntent.getActivity(this, code, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }

@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import app.meshmap.atlas.Adding
 import app.meshmap.atlas.AddingFailure
 import app.meshmap.atlas.Draft
+import app.meshmap.atlas.IncomingMap
+import app.meshmap.atlas.IncomingState
 import app.meshmap.atlas.MapMove
 import app.meshmap.atlas.MyMap
 import app.meshmap.atlas.MyMaps
@@ -14,6 +16,7 @@ import app.meshmap.atlas.OfflineRegion
 import app.meshmap.atlas.PlaceSearch
 import app.meshmap.atlas.RegionSize
 import app.meshmap.atlas.SearchResult
+import app.meshmap.atlas.Sharing
 import app.meshmap.atlas.ViewedTiles
 import app.meshmap.engine.CodeContent
 import app.meshmap.engine.Event
@@ -31,6 +34,7 @@ import app.meshmap.geo.TileId
 import app.meshmap.geo.TileSource
 import app.meshmap.map.Follow
 import app.meshmap.map.MapCamera
+import app.meshmap.map.downloadNote
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.server.ServerStatus
 import app.meshmap.session.GameSession
@@ -45,6 +49,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -117,8 +122,19 @@ class MapsViewModelTest {
 
     @Test
     fun progress_repeats_the_unit_only_when_it_differs() {
-        assertEquals("2 из 4 МБ", progressNote(0.5f, 4L shl 20))
-        assertEquals("512 КБ из 4 МБ", progressNote(0.125f, 4L shl 20))
+        assertEquals("2 из 4 МБ, 35 КБ/с", note(IncomingState.Loading(0.5f, 35L shl 10)))
+        assertEquals("512 КБ из 4 МБ", note(IncomingState.Loading(0.125f)))
+        assertEquals(null, note(IncomingState.Offered))
+    }
+
+    private fun note(state: IncomingState) = IncomingMap("a", "a.kmz", bytes = 4L shl 20, onServer = true, state).downloadNote
+
+    @Test
+    fun map_is_not_shared_while_bluetooth_is_off() = runBlocking {
+        QuietSession.radio.value = RadioStatus.Off
+        model.shareWithSquad(map)
+        assertEquals(Sharing.NoBluetooth, model.sharing.first { it != null })
+        QuietSession.radio.value = RadioStatus.Ready
     }
 
     @Test

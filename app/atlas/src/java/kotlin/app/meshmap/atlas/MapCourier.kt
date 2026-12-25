@@ -70,10 +70,19 @@ public class MapCourier(
 
     /** Карты с сервера качаем по одной. */
     private val line = Mutex()
+    private val meter = SpeedMeter()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override val maps: StateFlow<List<IncomingMap>> =
         combine(myMaps.fingerprints, server.files, this.game, works) { mine, files, game, works ->
             if (mine == null) emptyList() else listed(files, game?.offers.orEmpty(), works).filter { it.id !in mine }
+        }.transformLatest { maps ->
+            emit(meter.measure(maps))
+            // Если загрузка встала, новостей о ней нет, а скорость должна упасть.
+            while (maps.any { it.state is IncomingState.Loading }) {
+                delay(1_000)
+                emit(meter.measure(maps))
+            }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val question: StateFlow<MapQuestion?> =

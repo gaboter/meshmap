@@ -14,6 +14,9 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.meshmap.atlas.Adding
 import app.meshmap.atlas.AddingFailure
+import app.meshmap.atlas.IncomingMap
+import app.meshmap.atlas.IncomingMaps
+import app.meshmap.atlas.IncomingState
 import app.meshmap.atlas.MapMove
 import app.meshmap.atlas.MyMap
 import app.meshmap.atlas.SearchResult
@@ -57,6 +60,7 @@ import app.meshmap.session.SelfPlace
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 
@@ -90,9 +94,10 @@ private fun map(
     scale: Int = 100,
     then: Offset? = null,
     camera: MapCamera = MapCamera(),
+    incoming: IncomingMaps = IncomingMaps.None,
 ): Shot {
-    val model = GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, camera)
-    return Shot(name, tap, hold, scale, then) { GameScreen(model, nothing, nothing, nothing) }
+    val model = GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, camera, incoming)
+    return Shot(name, tap, hold, scale, then) { GameScreen(model, nothing, nothing, nothing, nothing) }
 }
 
 private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, heading = 40.0, course = 40.0, live = false)
@@ -105,7 +110,7 @@ private fun Game.me(vitals: Vitals) = copy(players = players.map { if (it.id == 
 private val session = FakeSession(Snapshot("Ворон", game))
 private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный", server = null)
 
-private fun maps(adding: Adding? = null, found: SearchResult = foundPlaces, own: List<MyMap> = FakeMaps().maps.value) = MapsViewModel(
+private fun maps(adding: Adding? = null, found: SearchResult = foundPlaces, own: List<MyMap> = FakeMaps().maps.value, session: FakeSession = app.meshmap.preview.session) = MapsViewModel(
     session, UserPreferences(MemoryStore()), FakeMaps(adding, own), FakeOffline, FakeSearch(found), PartOfMap,
     MapCamera(Follow.Off, Viewport(Place(0.0, 0.0), 15.0, 0.0, 800, 1600, 2.0)),
 )
@@ -146,6 +151,9 @@ private fun newShots(landscape: Boolean): List<Shot> {
         section("maps", Section.Maps) { MapsScreen(TileSource.Map, FakeMaps().maps.value, FakeOffline.regions.value, {}, nothing, nothing, nothing) },
         section("my-maps", Section.Maps) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
         section("my-maps-sheet", Section.Maps, tap = row) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
+        section("my-maps-no-bluetooth", Section.Maps) {
+            MyMapsScreen(remember { maps(session = off()).apply { shareWithSquad(FakeMaps().maps.value.first()) } }, nothing, nothing, nothing, nothing)
+        },
         section("my-maps-swiped", Section.Maps, swipe = row) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
         section("my-maps-delete", Section.Maps, swipe = row, tap = delete) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
         section("my-maps-empty", Section.Maps) { MyMapsScreen(remember { maps(own = emptyList()) }, nothing, nothing, nothing, nothing) },
@@ -215,6 +223,8 @@ private fun shots(landscape: Boolean): List<Shot> {
     return listOf(
         map("map"),
         map("map-nearby", tap = plate),
+        map("map-download", incoming = Downloading),
+        map("map-download-open", tap = plate, incoming = Downloading),
         map("map-crowd", FakeSession(Snapshot("Ворон", crowd)), plate),
         map("map-colors", FakeSession(Snapshot("Ворон", palette))),
         map("map-off", off()),
@@ -310,6 +320,16 @@ private suspend fun render(shot: Shot, theme: ThemeChoice, width: Int, height: I
 
 private object AlwaysResumed : LifecycleOwner {
     override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+}
+
+/** Одна карта качается, вторая ждёт. */
+private object Downloading : IncomingMaps by IncomingMaps.None {
+    override val maps = MutableStateFlow(
+        listOf(
+            IncomingMap("a", "Полигон, западная сторона с постройками.kmz", 4L shl 20, onServer = true, IncomingState.Loading(0.45f, 780L shl 10)),
+            IncomingMap("b", "Лес.kmz", 1L shl 20, onServer = true, IncomingState.Queued),
+        ),
+    )
 }
 
 private object NoDevices : DeviceControls {

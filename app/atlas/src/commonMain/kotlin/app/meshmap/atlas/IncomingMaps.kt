@@ -26,8 +26,8 @@ public sealed interface IncomingState {
     /** Ждёт связи с сервером. */
     public data object NoLink : IncomingState
 
-    /** [progress] от 0 до 1. */
-    public data class Loading(val progress: Float) : IncomingState
+    /** [progress] от 0 до 1, [speed] в байтах в секунду. `null`, пока её не измерили. */
+    public data class Loading(val progress: Float, val speed: Long? = null) : IncomingState
 
     /** Не вышло. Скачанное не пропало, можно продолжить. */
     public data object Failed : IncomingState
@@ -47,7 +47,7 @@ public data class MapQuestion(
 )
 
 /** Чем кончилось «Поделиться с отрядом». */
-public enum class Sharing { Sent, NobodyNear, TooBig, Unreadable }
+public enum class Sharing { Sent, NoBluetooth, NobodyNear, TooBig, Unreadable }
 
 /** Карты с сервера и от бойцов. Сами не качаются, решает игрок. */
 public interface IncomingMaps {
