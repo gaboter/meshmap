@@ -1,6 +1,8 @@
 package app.meshmap.engine
 
 import java.io.File
+import java.io.RandomAccessFile
+import java.security.MessageDigest
 import java.util.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -134,6 +136,47 @@ class RustEngineTest {
         run(20, raven, fox)
         assertTrue(fox.game.lockedOut)
         assertEquals(1, raven.game.players.size)
+    }
+
+    @Test
+    fun `map is offered, downloaded and declined`() {
+        val raven = Phone("Ворон")
+        val fox = Phone("Лис")
+        raven.send(Event.CreateSquad("Северный", durationSecs = 86_400))
+        fox.send(Event.JoinSquad(raven.game.code))
+        raven.send(Event.PeerSeen(fox.game.me, rssi = -70))
+        raven.send(Event.PeerSeen(fox.game.me))
+        link(raven, fox)
+        run(20, raven, fox)
+
+        val content = ByteArray(50_000) { (it * 7).toByte() }
+        val source = File.createTempFile("meshmap", ".kmz").also(files::add).apply { writeBytes(content) }
+        val place = MapPlace(scale = 1.5, turn = 30.0, dx = 0.1, dy = -0.2)
+        assertEquals(Refusal.MapUnreadable, raven.send(Event.ShareMap("нет такого", "a.kmz", place = null, opacity = 1.0)))
+        assertNull(raven.send(Event.ShareMap(source.path, "Полигон.kmz", place, opacity = 0.6)))
+        run(5, raven, fox)
+        assertTrue(raven.game.offers.isEmpty())
+        val offer = fox.game.offers.single()
+        val hash = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
+        assertEquals(MapOffer(hash, "Полигон.kmz", 50_000, raven.game.me, place, 0.6, OfferState.Offered), offer)
+
+        val into = File.createTempFile("meshmap", ".part").also(files::add)
+        fox.send(Event.AcceptMap(offer.map, into.path))
+        assertEquals(OfferState.Loading, fox.game.offers.single().state)
+        run(20, raven, fox)
+        assertEquals(OfferState.Done to 1.0, fox.game.offers.single().run { state to progress })
+        assertContentEquals(content, into.readBytes())
+        fox.send(Event.DeclineMap(offer.map))
+        assertTrue(fox.game.offers.isEmpty())
+
+        val huge = File.createTempFile("meshmap", ".kmz").also(files::add)
+        RandomAccessFile(huge, "rw").use { it.setLength(20L * 1024 * 1024 + 1) }
+        assertEquals(Refusal.MapTooBig, raven.send(Event.ShareMap(huge.path, "a.kmz", place = null, opacity = 1.0)))
+        source.writeBytes(byteArrayOf(1, 2, 3))
+        raven.send(Event.ShareMap(source.path, "b.kml", place = null, opacity = 1.0))
+        run(5, raven, fox)
+        assertNull(fox.game.offers.single().place)
+        listOf(raven, fox).forEach { it.engine.close() }
     }
 
     @Test

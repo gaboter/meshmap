@@ -87,6 +87,8 @@ public fun WideButton(
     enabled: Boolean = true,
     danger: Boolean = false,
     large: Boolean = false,
+    /** Когда надпись другого цвета, чем иконка. */
+    textColor: Color? = null,
 ) {
     val colors = MeshmapTheme.colors
     val (back, content) = when {
@@ -102,7 +104,7 @@ public fun WideButton(
     ) {
         if (glyph != null) Icon(glyph, if (large) Size.iconLarge else Size.icon, content)
         val style = if (large) MeshmapTheme.type.title else MeshmapTheme.type.button
-        Label(text, style = style, color = content, maxLines = 2, align = TextAlign.Center)
+        Label(text, style = style, color = textColor ?: content, maxLines = 2, align = TextAlign.Center)
     }
 }
 
@@ -312,10 +314,17 @@ public fun Card(glyph: Glyph, title: String, note: String?, onClick: () -> Unit,
 
 /** Строка с полоской хода работы вдоль нижнего края. */
 @Composable
-public fun ProgressRow(title: String, note: String, progress: Float, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+public fun ProgressRow(
+    title: String,
+    note: String,
+    progress: Float,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit = {},
+) {
     val colors = MeshmapTheme.colors
     Box(modifier.clip(ControlShape)) {
-        ListRow(title, note = note, padding = ButtonRowPadding, trailing = { IconButton(Glyph.Close, "Отменить", onCancel) })
+        ListRow(title, note = note, padding = ButtonRowPadding, leading = leading, trailing = { IconButton(Glyph.Close, "Отменить", onCancel) })
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(colors.pressed)) {
             Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(colors.active))
         }

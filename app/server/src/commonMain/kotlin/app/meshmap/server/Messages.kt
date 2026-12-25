@@ -1,5 +1,6 @@
 package app.meshmap.server
 
+import app.meshmap.engine.MapPlace
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -16,9 +17,10 @@ internal sealed interface Letter {
     @Serializable @SerialName("status")
     data class Status(val phones: List<Long>) : Letter
 
-    @Serializable @SerialName("files")
-    data class Files(val files: List<Item>) : Letter
+    /** Карты, включённые на сервере. Приходит заново, когда список или положение изменились. */
+    @Serializable @SerialName("maps")
+    data class Maps(val maps: List<Item>) : Letter
 
     @Serializable
-    data class Item(val id: String, val name: String, val bytes: Long)
+    data class Item(val id: String, val name: String, val bytes: Long, val place: MapPlace? = null, val opacity: Float = 1f)
 }

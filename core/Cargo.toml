@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["proto", "crypto", "state", "mesh", "store", "engine", "ffi", "server"]
+members = ["proto", "crypto", "state", "mesh", "share", "store", "engine", "ffi", "server"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 
@@ -12,10 +12,12 @@ meshmap-proto = { path = "proto" }
 meshmap-crypto = { path = "crypto" }
 meshmap-state = { path = "state" }
 meshmap-mesh = { path = "mesh" }
+meshmap-share = { path = "share" }
 meshmap-store = { path = "store" }
 meshmap-engine = { path = "engine" }
 
 aes = "0.8"
+aes-gcm = "0.10"
 base64 = "0.22"
 ccm = "0.5"
 curve25519-dalek = "4"

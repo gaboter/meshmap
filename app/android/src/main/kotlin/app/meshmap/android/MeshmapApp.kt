@@ -1,5 +1,6 @@
 package app.meshmap.android
 
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +30,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import app.meshmap.atlas.IncomingState
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.isLandscape
 import app.meshmap.engine.Game
@@ -72,7 +75,6 @@ import app.meshmap.feature.settings.SettingsScreen
 import app.meshmap.feature.settings.SettingsViewModel
 import app.meshmap.feature.settings.SquadCodeScreen
 import app.meshmap.feature.settings.SquadScreen
-import app.meshmap.feature.settings.UpdateState
 import app.meshmap.feature.settings.UpdateViewModel
 import app.meshmap.feature.tracks.TrackScreen
 import app.meshmap.feature.tracks.TracksScreen
@@ -218,13 +220,10 @@ private fun GameNavigation(
     val navigation = rememberNavController()
     val settings = koinViewModel<SettingsViewModel>()
     val maps by koinViewModel<MapsViewModel>().maps.collectAsStateWithLifecycle()
-    val updates = sharedViewModel<UpdateViewModel>()
-    val update by updates.state.collectAsStateWithLifecycle()
     val frame = SettingsFrames(
         navigation = navigation,
         notes = SectionNotes(maps.shownTitle, snapshot.recording, game.name.takeUnless { game.solo }, game.server?.card?.name),
-        checkingUpdate = update == UpdateState.Checking,
-        onCheckUpdate = updates::check,
+        onHelp = sharedViewModel<UpdateViewModel>()::check,
         onLeaveSolo = settings::leave,
         onTurnOff = settings::turnOff,
     )
@@ -245,7 +244,7 @@ private fun GameNavigation(
             if (isLandscape()) {
                 frame.Top(Section.Maps) { back -> MapsSection(navigation, back) }
             } else {
-                SettingsScreen(frame.notes, frame.checkingUpdate, frame.onCheckUpdate, frame::open, settings::leave, settings::turnOff, navigation::back)
+                SettingsScreen(frame.notes, frame.onHelp, frame::open, settings::leave, settings::turnOff, navigation::back)
             }
         }
         squadScreens(navigation, frame, settings, snapshot, game)
@@ -277,8 +276,7 @@ private fun GameNavigation(
 private class SettingsFrames(
     private val navigation: NavHostController,
     val notes: SectionNotes,
-    val checkingUpdate: Boolean,
-    val onCheckUpdate: () -> Unit,
+    val onHelp: () -> Unit,
     private val onLeaveSolo: () -> Unit,
     private val onTurnOff: () -> Unit,
 ) {
@@ -315,7 +313,7 @@ private class SettingsFrames(
 
     @Composable
     private fun Around(section: Section, back: () -> Unit, content: @Composable (back: () -> Unit) -> Unit) =
-        SettingsFrame(section, notes, checkingUpdate, onCheckUpdate, ::open, onLeaveSolo, onTurnOff, back) { content(back) }
+        SettingsFrame(section, notes, onHelp, ::open, onLeaveSolo, onTurnOff, back) { content(back) }
 }
 
 private fun NavGraphBuilder.squadScreens(
@@ -395,6 +393,7 @@ private fun MapsSection(navigation: NavHostController, back: () -> Unit) {
     val settings by model.settings.collectAsStateWithLifecycle()
     val maps by model.maps.collectAsStateWithLifecycle()
     val regions by model.regions.collectAsStateWithLifecycle()
+    val incoming by model.incoming.collectAsStateWithLifecycle()
     MapsScreen(
         background = settings.background,
         maps = maps,
@@ -403,6 +402,7 @@ private fun MapsSection(navigation: NavHostController, back: () -> Unit) {
         onMyMaps = { navigation.open(Route.MyMaps) },
         onOffline = { navigation.open(Route.OfflineMaps) },
         onBack = back,
+        newOnServer = incoming.any { it.onServer && it.state == IncomingState.Offered },
     )
 }
 
@@ -413,6 +413,7 @@ private fun NavGraphBuilder.mapScreens(navigation: NavHostController, frame: Set
 
     composable<Route.Maps> { frame.Top(Section.Maps) { MapsSection(navigation, it) } }
     composable<Route.MyMaps> {
+        val context = LocalContext.current
         frame.Inner(Section.Maps) {
             MyMapsScreen(
                 model = sharedViewModel(),
@@ -420,6 +421,7 @@ private fun NavGraphBuilder.mapScreens(navigation: NavHostController, frame: Set
                 onOpen = { navigation.popBackStack<Route.Map>(inclusive = false) },
                 onMove = { navigation.open(Route.MoveMap) },
                 onBack = it,
+                onShared = { Toast.makeText(context, R.string.map_shared, Toast.LENGTH_LONG).show() },
             )
         }
     }

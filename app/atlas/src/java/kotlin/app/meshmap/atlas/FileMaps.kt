@@ -22,9 +22,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -57,6 +59,9 @@ public class FileMaps(
         val thumbnail: String? = null,
         val move: MapMove? = null,
         val opacity: Float = 1f,
+        val fingerprint: String? = null,
+        /** Положение и видимость повторяют серверные, пока игрок не поменял их сам. */
+        val follows: Boolean = false,
     )
 
     private class NotAMap(val reason: AddingFailure) : Exception()
@@ -65,20 +70,45 @@ public class FileMaps(
     private val cards = MutableStateFlow<Map<String, Card>>(emptyMap())
     private val draftFile = File(root, "draft")
     private val writing = Mutex()
+    private val counted = MutableStateFlow(false)
+    private val building = Mutex()
     private var addingJob: Job? = null
 
     override val maps: StateFlow<List<MyMap>> = cards.map { all ->
         all.map { (id, card) -> card.toMap(id) }.sortedByDescending { it.addedAt }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** Отпечатки всех карт. `null`, пока карты читаются или считаются: тогда ещё не известно, чего у нас нет. */
+    internal val fingerprints: StateFlow<Set<String>?> = combine(cards, counted) { all, counted ->
+        if (counted) all.values.mapNotNull { it.fingerprint }.toSet() else null
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
     override val adding: MutableStateFlow<Adding?> = MutableStateFlow(null)
     override val draft: MutableStateFlow<Draft?> = MutableStateFlow(null)
 
     init {
-        scope.launch(disk) { cards.value = readCards() }
+        scope.launch(disk) {
+            cards.value = readCards()
+            cards.value.filterValues { it.fingerprint == null }.forEach { (id, card) -> count(id, card) }
+            counted.value = true
+        }
     }
 
-    override suspend fun add(file: PickedFile): MyMap? = build(file.name) { folder ->
+    /** Карта из прежней версии приложения, отпечатка у неё ещё нет. */
+    private fun count(id: String, card: Card) {
+        val fingerprint = try {
+            sourceOf(id, card).fingerprint()
+        } catch (_: IOException) {
+            // Файл пропал или не читается: ждать отпечаток незачем.
+            return
+        }
+        change(id) { it.copy(fingerprint = fingerprint) }
+    }
+
+    override suspend fun add(file: PickedFile): MyMap? = receive(file, place = null, opacity = 1f, follows = false)
+
+    /** Добавляет карту сразу с положением и видимостью. [follows]: потом они меняются вслед за сервером, см. [follow]. */
+    internal suspend fun receive(file: PickedFile, place: MapMove?, opacity: Float, follows: Boolean): MyMap? = build(file.name) { folder ->
         val source = File(folder, "source")
         copy(file, source) { adding.value = Adding.Working(file.name, it * COPY_SHARE) }
         val extension = source.sniff() ?: throw NotAMap(AddingFailure.UnknownFormat)
@@ -91,7 +121,11 @@ public class FileMaps(
             else -> readTiles(named)?.let { Drawing(tiles = it) }
         }
         if (drawing == null || drawing.isEmpty) throw NotAMap(AddingFailure.Empty)
-        Card(file.name, System.currentTimeMillis(), shown = true, named.name, drawing)
+        val move = place.takeIf { drawing.tiles == null }
+        Card(
+            file.name, System.currentTimeMillis(), shown = true, named.name, drawing,
+            move = move, opacity = opacity.coerceIn(0f, 1f), follows = follows,
+        )
     }
 
     override fun cancelAdding() {
@@ -124,9 +158,23 @@ public class FileMaps(
 
     override fun show(id: String, on: Boolean): Unit = change(id) { it.copy(shown = on) }
 
-    override fun move(id: String, to: MapMove?): Unit = change(id) { if (it.drawing.tiles == null) it.copy(move = to) else it }
+    override fun move(id: String, to: MapMove?): Unit = change(id) { card ->
+        if (card.drawing.tiles != null || card.move == to) card else card.copy(move = to, follows = false)
+    }
 
-    override fun setOpacity(id: String, opacity: Float): Unit = change(id) { it.copy(opacity = opacity.coerceIn(0f, 1f)) }
+    override fun setOpacity(id: String, opacity: Float): Unit = change(id) { card ->
+        val wanted = opacity.coerceIn(0f, 1f)
+        if (card.opacity == wanted) card else card.copy(opacity = wanted, follows = false)
+    }
+
+    /** Карту передвинули на сервере. Ту, что игрок поправил у себя, не трогаем. */
+    internal fun follow(fingerprint: String, place: MapMove?, opacity: Float) {
+        cards.value.filterValues { it.follows && it.fingerprint == fingerprint }.keys.forEach { id ->
+            change(id) { card ->
+                if (card.follows) card.copy(move = place.takeIf { card.drawing.tiles == null }, opacity = opacity.coerceIn(0f, 1f)) else card
+            }
+        }
+    }
 
     override fun delete(id: String) {
         if (id !in cards.value) return
@@ -136,29 +184,40 @@ public class FileMaps(
 
     /** Изменения идут быстрее записи, поэтому на диск каждый раз попадает самое свежее. */
     private fun change(id: String, edit: (Card) -> Card) {
-        cards.update { all -> all[id]?.let { all + (id to edit(it)) } ?: all }
+        val before = cards.value
+        val after = cards.updateAndGet { all -> all[id]?.let { all + (id to edit(it)) } ?: all }
+        if (before == after) return
         scope.launch(disk) { writing.withLock { cards.value[id]?.let { save(id, it) } } }
     }
 
     /** Копия с настоящим именем: получатель увидит его, а не `source`. */
     override fun sourceOf(id: String): String? {
-        val card = cards.value[id] ?: return null
-        val source = File(File(root, id), card.source)
+        val (source, name) = originalOf(id) ?: return null
         val folder = File(root, "shared").apply { deleteRecursively(); mkdirs() }
-        val safeName = card.name.replace(Regex("""[\\/:*?"<>|]"""), "_")
-        val name = if (safeName.endsWith(".${source.extension}", ignoreCase = true)) safeName else "$safeName.${source.extension}"
-        return source.copyTo(File(folder, name), overwrite = true).path
+        return source.copyTo(File(folder, name.replace(Regex("""[\\/:*?"<>|]"""), "_")), overwrite = true).path
     }
 
+    /** Сам файл карты и имя, которое увидят другие: всегда с расширением. */
+    internal fun originalOf(id: String): Pair<File, String>? {
+        val card = cards.value[id] ?: return null
+        val source = sourceOf(id, card)
+        val ending = ".${source.extension}"
+        return source to if (card.name.endsWith(ending, ignoreCase = true)) card.name else card.name + ending
+    }
+
+    private fun sourceOf(id: String, card: Card) = File(File(root, id), card.source)
+
     /** Готовит карту во временной папке. В списке она появляется только целиком. */
-    private suspend fun build(name: String, prepare: suspend (folder: File) -> Card): MyMap? = withContext(disk) {
+    private suspend fun build(name: String, prepare: suspend (folder: File) -> Card): MyMap? = building.withLock { prepareIn(name, prepare) }
+
+    private suspend fun prepareIn(name: String, prepare: suspend (folder: File) -> Card): MyMap? = withContext(disk) {
         addingJob = currentCoroutineContext()[Job]
         adding.value = Adding.Working(name, 0f)
         val id = UUID.randomUUID().toString()
         val folder = File(root, id)
         val failure = try {
             if (!folder.mkdirs()) throw IOException("Папка не создаётся")
-            val card = withThumbnail(prepare(folder), folder)
+            val card = withThumbnail(prepare(folder), folder).let { it.copy(fingerprint = sourceOf(id, it).fingerprint()) }
             save(id, card)
             cards.update { it + (id to card) }
             adding.value = null
@@ -229,6 +288,7 @@ public class FileMaps(
         original = drawing,
         move = move,
         opacity = opacity,
+        fingerprint = fingerprint,
     )
 
     /** Имени файла не верим: смотрим на первые байты. */

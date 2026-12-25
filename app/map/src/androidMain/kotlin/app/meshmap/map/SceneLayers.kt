@@ -135,7 +135,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
             addImage(RING, images.ring())
         }
         val needed = buildMap<String, () -> ImageBitmap> {
-            scene.units.filter { it.isAlly }.forEach { put(it.key) { images.unit(it) } }
+            scene.units.filter { it.isPainted }.forEach { put(it.key) { images.unit(it) } }
             scene.units.mapNotNull { it.label }.forEach { put(it.key) { images.label(it) } }
             scene.groups.forEach { put(it.key) { images.group(it.members.size, it.worst) } }
             scene.markers.map { it.icon }.filterIsInstance<MarkerIcon.Own>().forEach { put(it.key) { images.own(it.picture) } }
@@ -229,7 +229,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private fun Viewport.dpOf(place: Place) = toScreen(place).let { Offset((it.x / density).toFloat(), (it.y / density).toFloat()) }
 
     private val MapUnit.key
-        get() = if (isAlly) "$sign/${color.toArgb()}/${heading != null}" else sign.name
+        get() = if (isPainted) "$sign/${color.toArgb()}/${heading != null}" else sign.name
     private val MapLabel.key get() = "label/${color.toArgb()}/$text"
     private val MapGroup.key get() = "group/${members.size}/$worst"
     private val MarkerIcon.key

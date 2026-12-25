@@ -144,6 +144,7 @@ mod tests {
             my_trail_on: false,
             players: vec![player],
             markers: vec![],
+            offers: vec![],
         }
     }
 

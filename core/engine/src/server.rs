@@ -5,6 +5,7 @@ use meshmap_proto::{PlayerId, ServerCard, Stamp};
 use meshmap_state::ServerView;
 use meshmap_store::{GameId, Store, StoreError};
 
+use crate::hex::hex;
 use crate::snapshot::ServerCardSnapshot;
 
 /// Что о сервере решили на этом телефоне. Остальное телефон узнаёт из записей отряда.
@@ -74,7 +75,7 @@ impl ServerChoice {
 
 pub(crate) fn show_card(card: &ServerCard) -> ServerCardSnapshot {
     ServerCardSnapshot {
-        id: card.key[..8].iter().map(|byte| format!("{byte:02x}")).collect(),
+        id: hex(&card.key[..8]),
         name: card.name.clone(),
         addresses: card.addresses.clone(),
         key: STANDARD.encode(card.key),

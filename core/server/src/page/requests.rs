@@ -12,7 +12,6 @@ use super::Page;
 use crate::app::Problem;
 use crate::journal::{self, Part};
 use crate::search::Found;
-use crate::tiles::{Area, Estimate};
 
 type Done = Result<StatusCode, Problem>;
 const DONE: Done = Ok(StatusCode::NO_CONTENT);
@@ -119,44 +118,6 @@ pub async fn game(State(page): State<Page>, Json(play): Json<Play>) -> Done {
     };
     page.app.core.request(event).await?;
     DONE
-}
-
-pub async fn offline(State(page): State<Page>, Path(wish): Path<String>, body: Bytes) -> Result<Response, Problem> {
-    #[derive(Deserialize)]
-    struct New {
-        name: String,
-        area: Area,
-    }
-    #[derive(Deserialize)]
-    struct Known {
-        id: i64,
-    }
-    #[derive(Deserialize)]
-    struct Switch {
-        on: bool,
-    }
-    let regions = page.app.tiles.regions();
-    let failed = |error: rusqlite::Error| Problem(format!("База карт не отвечает: {error}"));
-    match wish.as_str() {
-        "estimate" => {
-            let estimate: Estimate = regions.estimate(&read(&body)?);
-            return Ok(Json(estimate).into_response());
-        }
-        "download" => {
-            let New { name, area } = read(&body)?;
-            let name = if name.trim().is_empty() { "Область".into() } else { name.trim().chars().take(60).collect::<String>() };
-            if !regions.add(&name, area).map_err(failed)? {
-                return Err(Problem("Область слишком большая. Сделайте рамку меньше.".into()));
-            }
-        }
-        "delete" => {
-            let Known { id } = read(&body)?;
-            tokio::task::spawn_blocking(move || page.app.tiles.regions().delete(id)).await.map_err(|_| unclear())?.map_err(failed)?;
-        }
-        "save-viewed" => page.app.settings.change(|values| if let Ok(Switch { on }) = read(&body) { values.save_viewed = on }),
-        _ => return Err(unclear()),
-    }
-    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize)]

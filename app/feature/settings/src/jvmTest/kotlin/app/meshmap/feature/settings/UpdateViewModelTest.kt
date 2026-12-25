@@ -41,6 +41,26 @@ class UpdateViewModelTest {
     }
 
     @Test
+    fun `Без интернета проверку можно повторить`() = test {
+        updates.checked.complete(Checked.NoAnswer)
+        model.check()
+        reach(UpdateState.NoAnswer)
+        updates.checked = CompletableDeferred(Checked.Latest)
+        model.check()
+        reach(UpdateState.Latest)
+        assertEquals(2, updates.checks)
+    }
+
+    @Test
+    fun `Крестик у скачивания оставляет окно и предлагает скачать снова`() = test {
+        model.download(release)
+        val progress = updates.progress.await()
+        model.cancelDownload()
+        progress(0.6f)
+        assertEquals(UpdateState.Found(release), model.state.value)
+    }
+
+    @Test
     fun `Неудачное скачивание можно повторить`() = test {
         model.download(release)
         updates.downloaded.complete(Downloaded.Failed)
@@ -60,7 +80,8 @@ class UpdateViewModelTest {
 }
 
 private class FakeUpdates : Updates {
-    val checked = CompletableDeferred<Checked>()
+    override val installed = "0.2.0"
+    var checked = CompletableDeferred<Checked>()
     val progress = CompletableDeferred<(Float) -> Unit>()
     var downloaded = CompletableDeferred<Downloaded>()
     var checks = 0

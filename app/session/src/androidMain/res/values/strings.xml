@@ -4,5 +4,5 @@
     <string name="session_alive">Я жив</string>
     <string name="session_wounded">Я ранен</string>
     <string name="session_dead">Я мёртв</string>
-    <string name="session_quit">Выключить</string>
+    <string name="session_quit">Выйти</string>
 </resources>

@@ -1,0 +1,11 @@
+[package]
+name = "meshmap-share"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+meshmap-crypto.workspace = true
+meshmap-mesh.workspace = true
+meshmap-proto.workspace = true
+sha2.workspace = true

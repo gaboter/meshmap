@@ -5,19 +5,22 @@
 //! ```
 //! Все разного цвета. Слово «напоказ» выключает случайности: второй ранен, третий мёртв, у четвёртого место
 //! устаревает, у пятого не видно направления, у шестого и то и другое.
+//! Первый телефон ещё и качает карты сервера: каждую новую целиком и со второй части, будто связь оборвалась.
 //! Ссылку копируют на странице, кнопка «Скопировать ссылку». Для ссылки без отряда («Отряд уже есть»)
 //! симулятор сам создаёт отряд и передаёт его компьютеру.
 
 #[path = "../tests/support/phone.rs"]
 mod phone;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use meshmap_crypto::{random_bytes, Code};
 use meshmap_engine::{Event, MarkerType, VitalsType};
-use meshmap_server::seal::Seal;
+use meshmap_server::seal::{Seal, PART_BYTES};
 use phone::{exchange, pair, Phone};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 const NAMES: [&str; 12] = ["Док", "Ворон", "Бор", "Кедр", "Шум", "Лис", "Север", "Гром", "Тень", "Сокол", "Гранит", "Рысь"];
 /// Выдуманное место у озера в Карелии.
@@ -76,6 +79,7 @@ async fn main() {
         pair(&mut near[number % direct].phone, &mut far[0].phone, number as u32);
     }
 
+    let mut maps = MapWatch::default();
     println!("Телефонов: {count}, из них по Bluetooth: {}. Остановить: Ctrl+C.", count - direct);
     loop {
         for number in 0..squad.len() {
@@ -85,11 +89,48 @@ async fn main() {
                 exchange(&mut near[through].phone, &mut far[0].phone, number as u32);
             }
         }
+        maps.look(&squad[0].phone).await;
         // Все телефоны вместе укладываются в одну секунду.
         let share = STEP / squad.len() as u32;
         for walker in &mut squad {
             if walker.phone.is_connected() { walker.phone.talk(share).await } else { tokio::time::sleep(share).await }
         }
+    }
+}
+
+/// Что телефон уже знает о картах сервера.
+#[derive(Default)]
+struct MapWatch {
+    seen: Vec<Value>,
+    downloaded: BTreeSet<String>,
+}
+
+impl MapWatch {
+    async fn look(&mut self, phone: &Phone) {
+        if self.seen == phone.maps() {
+            return;
+        }
+        self.seen = phone.maps().to_vec();
+        println!("Карт на сервере: {}", self.seen.len());
+        for map in &self.seen {
+            let id = map["id"].as_str().unwrap();
+            println!("  {} {}, {} байт, прозрачность {}, место {}", &id[..8], map["name"], map["bytes"], map["opacity"], map["place"]);
+            if self.downloaded.insert(id.to_owned()) {
+                println!("    {}", check_download(phone, id).await);
+            }
+        }
+    }
+}
+
+async fn check_download(phone: &Phone, id: &str) -> &'static str {
+    let Some(whole) = phone.download(id, 0).await else { return "не скачалась" };
+    if Sha256::digest(&whole).iter().map(|byte| format!("{byte:02x}")).collect::<String>() != id {
+        return "скачалась, но отпечаток другой";
+    }
+    let Some(rest) = whole.get(PART_BYTES..).filter(|rest| !rest.is_empty()) else { return "скачалась, отпечаток верный, часть одна" };
+    match phone.download(id, 1).await {
+        Some(again) if again == rest => "скачалась, отпечаток верный, со второй части тоже",
+        _ => "скачалась, но со второй части не продолжилась",
     }
 }
 

@@ -1,5 +1,6 @@
 package app.meshmap.atlas
 
+import app.meshmap.engine.MapPlace
 import app.meshmap.engine.Place
 import app.meshmap.geo.Drawing
 import app.meshmap.geo.Mercator
@@ -31,4 +32,9 @@ public data class MapMove(val scale: Double, val turn: Double, val dx: Double, v
 
     private fun place(old: Place): Place =
         point(Mercator.x(old.lon), Mercator.y(old.lat)).let { (x, y) -> Mercator.place(x, y) }
+
+    internal fun toPlace() = MapPlace(scale, turn, dx, dy)
 }
+
+/** Положение приходит из сети. С негодным масштабом карта лежит как в файле. */
+internal fun MapPlace.toMove(): MapMove? = MapMove(scale, turn, dx, dy).takeIf { scale > 0 }

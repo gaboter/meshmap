@@ -54,15 +54,16 @@ public fun MapSheet(
     Overlay(onTapOutside, Modifier) { Sheet(Alignment.TopEnd, onDismiss, header, rest, content) }
 }
 
-/** Окно с любым содержимым поверх обычного экрана. Всё вокруг затемнено. */
+/** Окно с любым содержимым поверх обычного экрана. Всё вокруг затемнено. Без [draggable] у него нет палочки и вниз его не утянуть. */
 @Composable
 public fun SheetDialog(
     onDismiss: () -> Unit,
     header: @Composable ColumnScope.() -> Unit = {},
     rest: Float = 1f,
+    draggable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ScrimDialog(onDismiss) { Sheet(Alignment.BottomEnd, onDismiss, header, rest, content) }
+    ScrimDialog(onDismiss) { Sheet(Alignment.BottomEnd, onDismiss.takeIf { draggable }, header, rest, content) }
 }
 
 /** Вопрос, на который надо ответить. [danger] красит ответ красным: после него ничего не вернуть. Если выбирать не из чего, [dismiss] не нужен. */
@@ -87,14 +88,6 @@ public fun Dialog(
             WideButton(confirm, onConfirm, Modifier.padding(top = Space.l), glyph, primary = true, danger = danger)
             if (dismiss != null) WideButton(dismiss, onDismiss, Modifier.padding(top = Space.s))
         }
-    }
-}
-
-/** Ход работы, которую надо дождаться. Прерывает её только крестик: случайное нажатие мимо окна ничего не делает. */
-@Composable
-public fun ProgressDialog(title: String, note: String, progress: Float, onCancel: () -> Unit) {
-    ScrimDialog(onDismiss = {}) {
-        Sheet(Alignment.BottomEnd, onDrag = null) { ProgressRow(title, note, progress, onCancel) }
     }
 }
 

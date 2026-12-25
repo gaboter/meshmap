@@ -1,5 +1,6 @@
 package app.meshmap.server
 
+import app.meshmap.engine.MapPlace
 import app.meshmap.engine.ServerCard
 import app.meshmap.journal.Journal
 import app.meshmap.server.ServerStatus.Phase
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
 import java.net.SocketException
@@ -19,7 +22,9 @@ import java.util.Base64
 import javax.net.SocketFactory
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class WebSocketServerLinkTest {
@@ -146,6 +151,52 @@ class WebSocketServerLinkTest {
         link.status.first { it?.trying == false }
         link.hurry()
         link.status.first { it?.trying == true }
+    }
+
+    private val fingerprint = "ab".repeat(32)
+
+    @Test
+    fun mapsComeWithTheirPlaceAndStrangeOnesAreSkipped() = test {
+        val server = server()
+        server.maps = """{"type":"maps","maps":[
+            {"id":"$fingerprint","name":"поле.kmz","bytes":5,"place":{"scale":2.0,"turn":30.0,"dx":0.1,"dy":-0.2},"opacity":0.5},
+            {"id":"${"cd".repeat(32)}","name":"лес.kml","bytes":7,"place":null,"opacity":1.0},
+            {"id":"../../чужое","name":"а","bytes":1,"opacity":1.0}]}"""
+        link.follow(target(server.address))
+        assertEquals(
+            listOf(
+                ServerFile(fingerprint, "поле.kmz", 5, MapPlace(2.0, 30.0, 0.1, -0.2), 0.5f),
+                ServerFile("cd".repeat(32), "лес.kml", 7),
+            ),
+            link.files.first { it.isNotEmpty() },
+        )
+    }
+
+    @Test
+    fun brokenDownloadContinuesFromTheMissingPart() = test {
+        val server = server()
+        server.file = ByteArray(Seal.PART * 2 + 100) { (it / 1000).toByte() }
+        server.answers += listOf(FileAnswer.Cut, FileAnswer.Busy)
+        link.follow(target(server.address))
+        online()
+        val into = File.createTempFile("meshmap", ".part").apply { deleteOnExit() }
+        val file = ServerFile(fingerprint, "поле.kmz", server.file.size.toLong())
+
+        assertFailsWith<IOException> { link.download(file, into) {} }
+        assertEquals(Seal.PART.toLong(), into.length())
+        assertEquals(2_000, assertFailsWith<ServerBusy> { link.download(file, into) {} }.waitMs)
+
+        // Телефон выключили посреди записи части.
+        into.appendBytes(ByteArray(10))
+        val progress = mutableListOf<Long>()
+        link.download(file, into, progress::add)
+        assertContentEquals(server.file, into.readBytes())
+        assertEquals(listOf(Seal.PART.toLong(), Seal.PART * 2L, file.bytes), progress)
+        assertEquals(listOf(0, 1, 1).map { "/files/$fingerprint?from=$it" }, server.asked.toList())
+
+        // Готовый файл второй раз не качаем.
+        link.download(file, into) {}
+        assertEquals(3, server.asked.size)
     }
 
     @Test

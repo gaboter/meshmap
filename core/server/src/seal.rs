@@ -54,10 +54,14 @@ impl Seal {
     }
 }
 
+/// На сколько частей делится файл в `plain` байт. Пустой файл это одна пустая часть.
+pub fn count_parts(plain: u64) -> u32 {
+    plain.div_ceil(PART_BYTES as u64).max(1) as u32
+}
+
 /// Сколько байт пойдёт по сети за файл в `plain` байт.
 pub fn sealed_size(plain: u64) -> u64 {
-    let parts = plain.div_ceil(PART_BYTES as u64).max(1);
-    plain + parts * (4 + NONCE + TAG) as u64
+    plain + u64::from(count_parts(plain)) * (4 + NONCE + TAG) as u64
 }
 
 fn part_context(number: u32, last: bool) -> [u8; 5] {

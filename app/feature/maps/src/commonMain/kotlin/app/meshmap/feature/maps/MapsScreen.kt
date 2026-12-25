@@ -24,12 +24,14 @@ public fun MapsScreen(
     onMyMaps: () -> Unit,
     onOffline: () -> Unit,
     onBack: () -> Unit,
+    /** На сервере есть карта, которой у нас нет. */
+    newOnServer: Boolean = false,
 ) {
     Screen("Карта", onBack) {
         ScrollColumn {
             Caption("Фон")
             BackgroundPicker(background, onBackground, Modifier.padding(bottom = Space.m))
-            ListRow("Мои карты", note = maps.shownTitle, onClick = onMyMaps)
+            ListRow("Мои карты", note = if (newOnServer) "Есть новая на сервере" else maps.shownTitle, onClick = onMyMaps)
             ListRow("Офлайн-карты", note = regions.summary, onClick = onOffline)
         }
     }

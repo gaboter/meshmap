@@ -20,7 +20,6 @@ pub fn router() -> Router<Page> {
         .route("/api/maps", post(add))
         .route("/api/maps/{id}", delete(remove))
         .route("/api/maps/{id}/look", post(look))
-        .route("/api/maps/{id}/send", post(send).delete(stop_sending))
         .route("/api/maps/{id}/drawing", get(drawing))
         .route("/api/maps/{id}/thumbnail", get(thumbnail))
         .route("/api/maps/{id}/images/{number}", get(image))
@@ -87,17 +86,6 @@ async fn look(State(page): State<Page>, Path(id): Path<String>, Json(look): Json
     look.shown.into_iter().for_each(|shown| maps.show(&id, shown));
     look.opacity.into_iter().for_each(|opacity| maps.set_opacity(&id, opacity));
     look.shift.into_iter().for_each(|shift| maps.shift(&id, shift));
-    StatusCode::NO_CONTENT
-}
-
-async fn send(State(page): State<Page>, Path(id): Path<String>) -> Result<StatusCode, Problem> {
-    let sent = tokio::task::spawn_blocking(move || page.app.send_map(&id)).await;
-    sent.map_err(|_| Problem("Карта не отправилась.".into()))??;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn stop_sending(State(page): State<Page>, Path(id): Path<String>) -> StatusCode {
-    page.app.maps.stop_sending(&id);
     StatusCode::NO_CONTENT
 }
 

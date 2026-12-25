@@ -23,6 +23,8 @@ public data class MyMap(
     val move: MapMove? = null,
     /** Видимость от 0 до 1. */
     val opacity: Float = 1f,
+    /** SHA-256 исходного файла: по нему узнаём ту же карту у других. `null`, пока не посчитан. */
+    val fingerprint: String? = null,
 ) {
     /** Готовые плитки привязаны к общей сетке, подвинуть или повернуть их нельзя. */
     val canMove: Boolean get() = original.tiles == null
@@ -50,7 +52,7 @@ public enum class AddingFailure {
 @Immutable
 public data class Draft(val file: String, val name: String, val width: Int, val height: Int)
 
-/** Свои карты. Лежат на телефоне и никуда не отправляются. */
+/** Свои карты. Лежат на телефоне и сами никуда не отправляются. */
 public interface MyMaps {
     /** Новые сверху. */
     public val maps: StateFlow<List<MyMap>>

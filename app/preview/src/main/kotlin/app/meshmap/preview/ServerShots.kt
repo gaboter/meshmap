@@ -41,7 +41,7 @@ private fun status(phase: Phase = Phase.Online, age: Long = 2_000, delay: Int? =
 private fun section(name: String, game: Game, status: ServerStatus?, connecting: String? = null, tap: Offset? = null, request: LinkRequest? = null) =
     Shot(name, tap) {
         val notes = SectionNotes("Полигон.kmz", Recording(on = true), game.name, game.server?.card?.name)
-        SettingsFrame(Section.Server, notes, false, {}, {}, {}, {}, {}) {
+        SettingsFrame(Section.Server, notes, {}, {}, {}, {}, {}) {
             ServerScreen(game, status, connecting, {}, {}, {}, {}, {}, {})
             LinkDialog(request, {}, {}, {})
         }

@@ -28,7 +28,7 @@ internal class Lookout(
     private val adapter: BluetoothAdapter,
     private val handler: Handler,
     private val journal: Journal,
-    private val onSeen: (peer: Long, device: BluetoothDevice) -> Unit,
+    private val onSeen: (peer: Long, device: BluetoothDevice, rssi: Int?) -> Unit,
 ) {
     private var filter: ScanFilter? = null
     private var alone = true
@@ -95,10 +95,12 @@ internal class Lookout(
         val last = reportedAt[peer]
         if (last != null && now - last < REPORT_EVERY_MS) return
         reportedAt[peer] = now
-        onSeen(peer, result.device)
+        onSeen(peer, result.device, result.rssi.takeIf { it < NO_RSSI })
     }
 
     private companion object {
+        /** Так Android отвечает, когда измерить не вышло. */
+        const val NO_RSSI = 127
         const val REPORT_EVERY_MS = 2_000L
         const val MIN_RESTART_MS = 8_000L
         const val RETRY_MS = 30_000L

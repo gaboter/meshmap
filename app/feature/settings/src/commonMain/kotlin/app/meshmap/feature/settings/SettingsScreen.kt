@@ -1,9 +1,14 @@
 package app.meshmap.feature.settings
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,11 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.meshmap.design.Dialog
@@ -28,8 +30,7 @@ import app.meshmap.design.ListRow
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Screen
 import app.meshmap.design.ScrollColumn
-import app.meshmap.design.Size
-import app.meshmap.design.Spinner
+import app.meshmap.design.Space
 import app.meshmap.design.SplitScreen
 import app.meshmap.design.WideButton
 import app.meshmap.design.isLandscape
@@ -51,20 +52,27 @@ public data class SectionNotes(
     val squad: String?,
     /** Имя подключённого сервера. */
     val server: String?,
-)
+) {
+    internal val solo: Boolean get() = squad == null
+}
 
 @Composable
 public fun SettingsScreen(
     notes: SectionNotes,
-    checkingUpdate: Boolean,
-    onCheckUpdate: () -> Unit,
+    onHelp: () -> Unit,
     onOpen: (Section) -> Unit,
     onLeaveSolo: () -> Unit,
     onTurnOff: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Screen("Настройки", onBack, action = { UpdateButton(checkingUpdate, onCheckUpdate) }) {
-        ScrollColumn { Sections(notes, selected = null, onOpen, onLeaveSolo, onTurnOff) }
+    Screen("Настройки", onBack, action = { HelpButton(onHelp) }) {
+        // Выход прижат к низу экрана, а если разделы не помещаются, листается вместе с ними.
+        BoxWithConstraints(Modifier.weight(1f)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight), Arrangement.SpaceBetween) {
+                Column(Modifier.padding(bottom = Space.s), Arrangement.spacedBy(Space.s)) { Sections(notes, selected = null, onOpen, onLeaveSolo) }
+                TurnOff(notes.solo, onTurnOff)
+            }
+        }
     }
 }
 
@@ -73,8 +81,7 @@ public fun SettingsScreen(
 public fun SettingsFrame(
     selected: Section,
     notes: SectionNotes,
-    checkingUpdate: Boolean,
-    onCheckUpdate: () -> Unit,
+    onHelp: () -> Unit,
     onOpen: (Section) -> Unit,
     onLeaveSolo: () -> Unit,
     onTurnOff: () -> Unit,
@@ -84,29 +91,24 @@ public fun SettingsFrame(
     if (!isLandscape()) return content()
     SplitScreen(
         side = {
-            Header("Настройки", onBack, action = { UpdateButton(checkingUpdate, onCheckUpdate) })
-            ScrollColumn { Sections(notes, selected, onOpen, onLeaveSolo, onTurnOff) }
+            Header("Настройки", onBack, action = { HelpButton(onHelp) })
+            ScrollColumn {
+                Sections(notes, selected, onOpen, onLeaveSolo)
+                TurnOff(notes.solo, onTurnOff)
+            }
         },
         pane = content,
     )
 }
 
-/** Без подложки, чтобы не спорить с разделами. Пока проверяем, стрелки крутятся и нажать нельзя. */
+/** Без подложки, чтобы не спорить с разделами. */
 @Composable
-private fun UpdateButton(checking: Boolean, onClick: () -> Unit) {
-    if (checking) {
-        Box(Modifier.size(Size.touch).semantics { contentDescription = "Проверяем обновление" }, contentAlignment = Alignment.Center) {
-            Spinner(Modifier.size(Size.iconLarge))
-        }
-    } else {
-        IconButton(Glyph.Refresh, "Проверить обновление", onClick, color = Color.Transparent)
-    }
-}
+private fun HelpButton(onClick: () -> Unit) = IconButton(Glyph.Help, "Справка", onClick, color = Color.Transparent)
 
 @Composable
-private fun Sections(notes: SectionNotes, selected: Section?, onOpen: (Section) -> Unit, onLeaveSolo: () -> Unit, onTurnOff: () -> Unit) {
+private fun Sections(notes: SectionNotes, selected: Section?, onOpen: (Section) -> Unit, onLeaveSolo: () -> Unit) {
     val rowHeight = if (isLandscape()) LOW_ROW else ROW
-    val solo = notes.squad == null
+    val solo = notes.solo
     Section.entries.forEach { section ->
         when {
             solo && section == Section.Squad -> ListRow(
@@ -117,16 +119,15 @@ private fun Sections(notes: SectionNotes, selected: Section?, onOpen: (Section) 
             else -> SectionRow(section, notes, rowHeight, section == selected) { onOpen(section) }
         }
     }
-    TurnOff(solo, onTurnOff)
 }
 
 @Composable
 private fun TurnOff(solo: Boolean, onTurnOff: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
-    WideButton("Выключить приложение", { asking = true }, glyph = Glyph.Power, large = true)
+    WideButton("Выйти из приложения", { asking = true }, glyph = Glyph.Power, textColor = MeshmapTheme.colors.enemy)
     if (asking) {
         val text = if (solo) "Чтобы вернуться, откройте его снова." else "Вы пропадёте с карты отряда, пока не откроете его снова. Из отряда вы не выйдете."
-        Dialog("Выключить приложение?", text, "Выключить", onTurnOff, { asking = false }, danger = true)
+        Dialog("Выйти из приложения?", text, "Выйти", onTurnOff, { asking = false }, danger = true)
     }
 }
 

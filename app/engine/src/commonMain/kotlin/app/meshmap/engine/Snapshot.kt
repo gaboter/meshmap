@@ -86,11 +86,44 @@ public data class Game(
     /** Все участники, включая компьютер отряда. */
     val players: List<Player>,
     val markers: List<Marker>,
+    /** Карты, которые предлагают другие. */
+    val offers: List<MapOffer> = emptyList(),
 ) {
     val self: Player? get() = players.find { it.id == me }
     val isCaptain: Boolean get() = captain == me
     val people: List<Player> get() = players.filter { !it.server }
     val others: List<Player> get() = people.filter { it.id != me }
+}
+
+/** Карта, которую предлагает кто-то из отряда. */
+@Serializable
+public data class MapOffer(
+    /** SHA-256 файла: 64 строчных шестнадцатеричных знака. */
+    val map: String,
+    val name: String,
+    val bytes: Long,
+    val author: Long,
+    /** `null`: лежит как в файле. */
+    val place: MapPlace? = null,
+    /** От 0 до 1. */
+    val opacity: Double,
+    val state: OfferState,
+    /** От 0 до 1. */
+    val progress: Double = 0.0,
+)
+
+/** Как карту передвинули: масштаб, поворот по часовой в градусах, потом сдвиг. Всё от начала плоскости Меркатора. */
+@Serializable
+public data class MapPlace(val scale: Double, val turn: Double, val dx: Double, val dy: Double)
+
+@Serializable
+public enum class OfferState {
+    @SerialName("offered") Offered,
+    @SerialName("loading") Loading,
+    /** Файл целый, отпечаток сверен. */
+    @SerialName("done") Done,
+    /** Автор давно недоступен или файл не записался. Согласиться можно снова. */
+    @SerialName("failed") Failed,
 }
 
 /** Сервер, с которым этот телефон держит связь. */

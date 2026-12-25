@@ -18,9 +18,12 @@ import app.meshmap.atlas.MapMove
 import app.meshmap.atlas.MyMap
 import app.meshmap.atlas.SearchResult
 import app.meshmap.design.MeshmapTheme
+import app.meshmap.engine.Game
+import app.meshmap.engine.Marker
 import app.meshmap.engine.Place
 import app.meshmap.engine.Recording
 import app.meshmap.engine.Snapshot
+import app.meshmap.engine.Vitals
 import app.meshmap.feature.game.DeviceControls
 import app.meshmap.feature.game.GameScreen
 import app.meshmap.feature.game.GameViewModel
@@ -50,6 +53,7 @@ import app.meshmap.preferences.UserPreferences
 import app.meshmap.preferences.UserSettings
 import app.meshmap.session.GpsStatus
 import app.meshmap.session.RadioStatus
+import app.meshmap.session.SelfPlace
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,6 +72,8 @@ internal class Shot(
     val swipe: Offset? = null,
     /** Откуда и куда тащат, удержав палец. На снимке он ещё не отпущен. */
     val drag: Pair<Offset, Offset>? = null,
+    /** Список, который перед снимком пролистывают до конца. */
+    val scroll: Offset? = null,
     val content: @Composable () -> Unit,
 )
 
@@ -88,6 +94,13 @@ private fun map(
     val model = GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, camera)
     return Shot(name, tap, hold, scale, then) { GameScreen(model, nothing, nothing, nothing) }
 }
+
+private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, heading = 40.0, course = 40.0, live = false)
+
+/** Всё выключено, а место на карте последнее известное. */
+private fun off(game: Game = app.meshmap.preview.game) = FakeSession(Snapshot("Ворон", game), RadioStatus.Off, GpsStatus.Off, self = lost)
+
+private fun Game.me(vitals: Vitals) = copy(players = players.map { if (it.id == me) it.copy(vitals = vitals) else it })
 
 private val session = FakeSession(Snapshot("Ворон", game))
 private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный", server = null)
@@ -119,7 +132,7 @@ private fun section(
     hold: Offset? = null,
     swipe: Offset? = null,
     content: @Composable () -> Unit,
-) = Shot(name, tap, hold, swipe = swipe) { SettingsFrame(section, notes, false, {}, {}, nothing, nothing, nothing, content) }
+) = Shot(name, tap, hold, swipe = swipe) { SettingsFrame(section, notes, {}, {}, nothing, nothing, nothing, content) }
 
 private fun newShots(landscape: Boolean): List<Shot> {
     val button = if (landscape) Offset(730f, 345f) else Offset(200f, 795f)
@@ -177,6 +190,24 @@ private fun newShots(landscape: Boolean): List<Shot> {
     )
 }
 
+/** Окно метки: моей, чужой и с самыми длинными строками. */
+private fun markerSheets(landscape: Boolean): List<Shot> {
+    val mine = checkNotNull(game.markers.find { it.author == game.me })
+    val long = mine.copy(author = 3, authorCallsign = "Очень длинный позывной", kind = null, title = "Запасная точка сбора у старой водонапорной башни", expiresAt = now + 81 * 60_000L)
+    val at = Offset(if (landscape) 437f else 197f, if (landscape) 197f else 426f)
+    fun shot(name: String, marker: Marker, scale: Int = 100) = map(
+        name, FakeSession(Snapshot("Ворон", game.copy(markers = listOf(marker)))), at, scale = scale,
+        camera = MapCamera(Follow.Off, Viewport(marker.place, 15.6, 0.0, 800, 1600, 2.0)),
+    )
+    return listOf(
+        shot("marker-mine", mine),
+        shot("marker-other", mine.copy(author = 3, authorCallsign = "Лис", expiresAt = now + 37 * 60_000L)),
+        shot("marker-long", long),
+        shot("marker-long-large", long, scale = 130),
+        shot("marker-last-minute", mine.copy(expiresAt = System.currentTimeMillis() + 300_000L)),
+    )
+}
+
 private fun shots(landscape: Boolean): List<Shot> {
     val plate = Offset(50f, 60f - 30f)
     val state = if (landscape) Offset(820f, 90f) else Offset(100f, 800f)
@@ -186,7 +217,18 @@ private fun shots(landscape: Boolean): List<Shot> {
         map("map-nearby", tap = plate),
         map("map-crowd", FakeSession(Snapshot("Ворон", crowd)), plate),
         map("map-colors", FakeSession(Snapshot("Ворон", palette))),
-        map("map-off", FakeSession(Snapshot("Ворон", game), RadioStatus.Off, GpsStatus.Denied, self = null)),
+        map("map-off", off()),
+        map("map-off-open", off(), plate),
+        map("map-off-large", off(), plate, scale = 130),
+        map("map-off-crowd", off(crowd), plate),
+        map("map-off-locked", off(game.copy(lockedOut = true)), plate),
+        map("map-off-solo", off(solo), plate),
+        map("map-denied-open", FakeSession(Snapshot("Ворон", game), RadioStatus.Denied, GpsStatus.Denied, self = lost), plate),
+        map("map-gps-off-open", FakeSession(Snapshot("Ворон", game), gps = GpsStatus.Off, self = lost), plate),
+        map("map-me-wounded", FakeSession(Snapshot("Ворон", game.me(Vitals.Wounded)))),
+        map("map-me-dead", FakeSession(Snapshot("Ворон", game.me(Vitals.Dead))), plate),
+        map("map-me-wounded-lost", FakeSession(Snapshot("Ворон", game.me(Vitals.Wounded)), gps = GpsStatus.Searching(0), self = lost), plate),
+        map("map-me-dead-lost", FakeSession(Snapshot("Ворон", game.me(Vitals.Dead)), gps = GpsStatus.Searching(0), self = lost)),
         map("map-wounded", tap = plate, then = Offset(100f, 305f)),
         map("map-dead", tap = plate, then = Offset(100f, 130f)),
         map("map-solo", FakeSession(Snapshot("Ворон", solo)), plate),
@@ -196,7 +238,7 @@ private fun shots(landscape: Boolean): List<Shot> {
         map("map-large", tap = plate, scale = 130),
         map("map-turned", camera = turned(Follow.Off)),
         map("map-heading", camera = turned(Follow.Heading)),
-    ) + newShots(landscape) + squadShots(landscape) + componentShots() + serverShots(landscape)
+    ) + markerSheets(landscape) + newShots(landscape) + squadShots(landscape) + componentShots() + serverShots(landscape)
 }
 
 /** Рисует экраны в `build/screens`. Светлая тема с окончанием `-day`. Можно назвать нужные: `gradlew :preview:run --args="map entry"`. */
@@ -246,6 +288,10 @@ private suspend fun render(shot: Shot, theme: ThemeChoice, width: Int, height: I
             run(frames = 20)
             scene.sendPointerEvent(PointerEventType.Release, it * DENSITY)
             run(frames = 10)
+        }
+        shot.scroll?.let {
+            scene.sendPointerEvent(PointerEventType.Scroll, it * DENSITY, scrollDelta = Offset(0f, 100f))
+            run(frames = 60)
         }
         shot.drag?.let { (from, to) ->
             scene.sendPointerEvent(PointerEventType.Press, from * DENSITY)

@@ -94,6 +94,11 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
+    /// Всё, что осталось.
+    pub fn rest(&mut self) -> &'a [u8] {
+        std::mem::take(&mut self.rest)
+    }
+
     pub fn array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
         let bytes = self.raw(N)?;
         Ok(bytes.try_into().expect("длина уже проверена"))

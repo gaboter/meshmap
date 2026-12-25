@@ -24,7 +24,7 @@ import okhttp3.Response
  */
 public class GitHubUpdates(
     client: OkHttpClient,
-    private val installed: String,
+    override val installed: String,
     private val folder: File,
     private val journal: Journal,
     private val accepts: (File) -> Boolean,

@@ -31,6 +31,7 @@ pub struct Phone {
     greeted: Option<String>,
     /// Последние письма сервера по видам.
     pub letters: HashMap<String, Value>,
+    pub letters_read: usize,
     pub pong: Option<i64>,
 }
 
@@ -38,7 +39,7 @@ impl Phone {
     pub fn new(callsign: &str) -> Self {
         let engine = Engine::in_memory(Role::Phone).unwrap();
         let (letters, out) = (HashMap::new(), VecDeque::new());
-        let mut phone = Self { engine, socket: None, out, started: Instant::now(), greeted: None, letters, pong: None };
+        let mut phone = Self { engine, socket: None, out, started: Instant::now(), greeted: None, letters, letters_read: 0, pong: None };
         phone.event(Event::SetCallsign { callsign: callsign.into() });
         phone
     }
@@ -98,6 +99,23 @@ impl Phone {
         self.write(Message::Text(note.into())).await;
     }
 
+    /// Карты, которые сервер сейчас предлагает отряду.
+    pub fn maps(&self) -> &[Value] {
+        self.letters.get("maps").and_then(|letter| letter["maps"].as_array()).map_or(&[], Vec::as_slice)
+    }
+
+    /// Просит файл карты, начиная с части `from`.
+    pub async fn ask_file(&self, id: &str, from: u32) -> reqwest::Response {
+        let address = self.game().server.unwrap().card.addresses.remove(0);
+        reqwest::Client::new().get(format!("{address}/files/{id}?from={from}")).send().await.unwrap()
+    }
+
+    /// Скачивает карту с части `from` до конца. `None`: части не открылись.
+    pub async fn download(&self, id: &str, from: u32) -> Option<Vec<u8>> {
+        let sealed = self.ask_file(id, from).await.error_for_status().ok()?.bytes().await.ok()?;
+        open_file(&self.seal(), &sealed, from)
+    }
+
     /// Обменивается с сервером столько времени, сколько сказано.
     pub async fn talk(&mut self, time: Duration) {
         let end = Deadline::now() + time;
@@ -123,6 +141,7 @@ impl Phone {
                 let sealed = note["sealed"].as_str().map(|sealed| STANDARD.decode(sealed).unwrap());
                 if let Some(plain) = sealed.and_then(|sealed| self.seal().open(&sealed)) {
                     let letter: Value = serde_json::from_slice(&plain).unwrap();
+                    self.letters_read += 1;
                     self.letters.insert(letter["type"].as_str().unwrap().into(), letter);
                 }
             }
@@ -162,6 +181,21 @@ impl Phone {
         let unix_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
         Now { unix_ms, steady_ms: self.started.elapsed().as_millis() as u64 }
     }
+}
+
+/// Собирает части файла, первая из них под номером `from`.
+pub fn open_file(seal: &Seal, mut sealed: &[u8], from: u32) -> Option<Vec<u8>> {
+    let mut plain = Vec::new();
+    for number in from.. {
+        let length = u32::from_be_bytes(sealed.get(..4)?.try_into().unwrap()) as usize;
+        let (part, rest) = sealed[4..].split_at_checked(length)?;
+        plain.extend(seal.open_part(number, rest.is_empty(), part)?);
+        if rest.is_empty() {
+            break;
+        }
+        sealed = rest;
+    }
+    Some(plain)
 }
 
 /// Соединяет два телефона «по Bluetooth». `link` у обоих один и тот же.

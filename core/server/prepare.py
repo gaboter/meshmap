@@ -19,8 +19,8 @@ GLYPHS = ROOT / "app/map/src/androidMain/assets/map/glyphs/fira_sans_condensed_r
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
 # Значки одного цвета: цвет им даёт текст рядом.
-GLYPH_NAMES = """back captain close code done download eye eye_off forward history layers link locate map minus move pause people
-play plus refresh rotate search server share status trail trash undo""".split()
+GLYPH_NAMES = """back close code done eye eye_off forward help history layers link locate map minus move pause people
+play plus refresh search server status trash undo""".split()
 # Знаки, у которых цвет несёт смысл.
 SIGN_NAMES = """unit_ally unit_ally_old unit_wounded unit_dead marker_infantry marker_vehicle marker_mortar marker_sniper
 marker_danger marker_rally marker_medic marker_ammo""".split()
@@ -72,7 +72,7 @@ def make_map():
             shutil.copy(file, target / file.name)
     shutil.copytree(GLYPHS, target / "glyphs/fira_sans_condensed_regular")
     style = json.loads((ROOT / "map/dist/night/style.json").read_text("utf-8"))
-    # Всё берём у своей программы: она знает, что сохранено, и работает без интернета.
+    # Всё берём у своей программы: страница никуда больше не ходит.
     style["sprite"] = "/map/sprite"
     style["glyphs"] = "/map/glyphs/{fontstack}/{range}.pbf"
     style["sources"]["osm"]["tiles"] = ["/tiles/osm/{z}/{x}/{y}"]

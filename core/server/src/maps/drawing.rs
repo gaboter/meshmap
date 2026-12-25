@@ -99,18 +99,10 @@ impl Drawing {
         }))
     }
 
-    /// Та же карта на новом месте.
-    pub fn moved(&self, shift: &Move) -> Self {
-        let Some(area) = self.bounds() else { return self.clone() };
-        let center = center_of(&area);
-        let put = |place: &Place| shift.apply(center, *place);
-        Self {
-            images: self.images.iter().map(|image| GroundImage { file: image.file.clone(), corners: image.corners.map(|place| put(&place)) }).collect(),
-            pins: self.pins.iter().map(|pin| Pin { place: put(&pin.place), title: pin.title.clone() }).collect(),
-            strokes: self.strokes.iter().map(|stroke| Stroke { places: stroke.places.iter().map(put).collect(), ..stroke.clone() }).collect(),
-            areas: self.areas.iter().map(|zone| Zone { edge: zone.edge.iter().map(put).collect(), ..zone.clone() }).collect(),
-            tiles: self.tiles.clone(),
-        }
+    /// Тот же сдвиг, каким его понимает телефон. `None`: карта лежит как в файле.
+    pub fn place_for_phone(&self, shift: &Move) -> Option<Move> {
+        let bounds = self.bounds().filter(|_| self.can_move() && *shift != Move::NONE)?;
+        Some(shift.about_origin(center_of(&bounds)))
     }
 
     fn places(&self) -> impl Iterator<Item = &Place> {
@@ -122,7 +114,7 @@ impl Drawing {
 }
 
 /// Насколько человек подвинул карту. Считается на плоскости Меркатора, поэтому прямые углы остаются прямыми.
-/// Страница считает так же, см. `web/js/maps/move.js`.
+/// Масштаб и поворот идут вокруг середины карты. Страница считает так же, см. `web/js/maps/move.js`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Move {
     pub scale: f64,
@@ -143,14 +135,15 @@ impl Move {
             && self.dy.abs() <= 1.0
     }
 
-    fn apply(&self, center: (f64, f64), place: Place) -> Place {
-        let (x, y) = to_plane(place);
-        let (x, y) = (x - center.0, y - center.1);
+    /// Телефон масштабирует и поворачивает от начала плоскости, см. `MapMove` в `app/atlas`.
+    /// Разница между двумя серединами уходит в сдвиг.
+    fn about_origin(&self, (x, y): (f64, f64)) -> Self {
         let (sin, cos) = self.turn.to_radians().sin_cos();
-        from_plane((
-            center.0 + self.dx + self.scale * (x * cos - y * sin),
-            center.1 + self.dy + self.scale * (x * sin + y * cos),
-        ))
+        Self {
+            dx: x + self.dx - self.scale * (x * cos - y * sin),
+            dy: y + self.dy - self.scale * (x * sin + y * cos),
+            ..*self
+        }
     }
 }
 
@@ -166,10 +159,6 @@ fn to_plane(place: Place) -> (f64, f64) {
     ((place.lon + 180.0) / 360.0, (1.0 - (lat.tan() + 1.0 / lat.cos()).ln() / PI) / 2.0)
 }
 
-fn from_plane((x, y): (f64, f64)) -> Place {
-    Place { lat: (PI * (1.0 - 2.0 * y)).sinh().atan().to_degrees(), lon: x * 360.0 - 180.0 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,18 +169,43 @@ mod tests {
         Drawing { images: vec![GroundImage { file: "image-0.png".into(), corners }], ..Drawing::default() }
     }
 
+    /// Так считает страница, `movePoint` в `web/js/maps/move.js`.
+    fn on_page(shift: &Move, center: (f64, f64), (x, y): (f64, f64)) -> (f64, f64) {
+        let (sin, cos) = shift.turn.to_radians().sin_cos();
+        let (x, y) = (x - center.0, y - center.1);
+        (center.0 + shift.dx + shift.scale * (x * cos - y * sin), center.1 + shift.dy + shift.scale * (x * sin + y * cos))
+    }
+
+    /// Так считает телефон, `MapMove.point` в `app/atlas`.
+    fn on_phone(place: &Move, (x, y): (f64, f64)) -> (f64, f64) {
+        let (sin, cos) = place.turn.to_radians().sin_cos();
+        (place.scale * (x * cos - y * sin) + place.dx, place.scale * (x * sin + y * cos) + place.dy)
+    }
+
     #[test]
-    fn no_move_keeps_every_place() {
-        let moved = picture().moved(&Move::NONE);
-        for (before, after) in picture().images[0].corners.iter().zip(moved.images[0].corners) {
-            assert!((before.lat - after.lat).abs() < 1e-9 && (before.lon - after.lon).abs() < 1e-9);
+    fn phone_puts_every_corner_where_the_page_does() {
+        let drawing = picture();
+        let center = center_of(&drawing.bounds().unwrap());
+        for shift in [
+            Move { dx: 0.001, dy: -0.002, ..Move::NONE },
+            Move { turn: 90.0, ..Move::NONE },
+            Move { scale: 2.5, ..Move::NONE },
+            Move { scale: 0.4, turn: -137.0, dx: -0.01, dy: 0.02 },
+        ] {
+            let place = drawing.place_for_phone(&shift).unwrap();
+            assert_eq!((place.scale, place.turn), (shift.scale, shift.turn));
+            for corner in drawing.images[0].corners.map(to_plane) {
+                let (page, phone) = (on_page(&shift, center, corner), on_phone(&place, corner));
+                assert!((page.0 - phone.0).abs() < 1e-12 && (page.1 - phone.1).abs() < 1e-12, "{shift:?}: {page:?} и {phone:?}");
+            }
         }
     }
 
     #[test]
-    fn half_turn_swaps_opposite_corners() {
-        let turned = picture().moved(&Move { turn: 180.0, ..Move::NONE });
-        let (before, after) = (picture().images[0].corners, turned.images[0].corners);
-        assert!((before[0].lat - after[2].lat).abs() < 1e-9 && (before[0].lon - after[2].lon).abs() < 1e-9);
+    fn untouched_map_and_ready_tiles_have_no_place() {
+        assert_eq!(picture().place_for_phone(&Move::NONE), None);
+        let tiles = TileFile { min_zoom: 0, max_zoom: 1, bounds: picture().bounds() };
+        let tiles = Drawing { tiles: Some(tiles), ..Drawing::default() };
+        assert_eq!(tiles.place_for_phone(&Move { turn: 5.0, ..Move::NONE }), None);
     }
 }

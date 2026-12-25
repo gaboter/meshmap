@@ -10,6 +10,7 @@ import app.meshmap.geo.Polyline
 import app.meshmap.geo.TileFile
 import java.io.File
 import java.nio.file.Files
+import java.security.MessageDigest
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -140,6 +141,43 @@ class MapFilesTest {
         assertEquals(Pin(Place(60.0, 30.0), "Штаб"), map.drawing.pins.single())
         assertNull(map.move)
         assertEquals(1f, map.opacity)
+    }
+
+    @Test
+    fun `fingerprint is of the source file and is counted for old maps too`() = runBlocking {
+        val added = assertNotNull(maps.add(pinFile))
+        val expected = MessageDigest.getInstance("SHA-256").digest(File(folder, "${added.id}/source.kml").readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals(expected, added.fingerprint)
+
+        val card = File(folder, "${added.id}/map.json")
+        card.writeText(card.readText().replace(""","fingerprint":"$expected"""", ""))
+        assertFalse(expected in card.readText())
+        // Карта без файла не должна мешать остальным.
+        File(folder, "broken").mkdirs()
+        File(folder, "broken/map.json").writeText("""{"name":"а","addedAt":5,"shown":true,"source":"source.kmz","drawing":{}}""")
+        val again = FileMaps(folder, { null }, scope, disk)
+        assertEquals(setOf(expected), again.fingerprints.first { it != null })
+        assertEquals(expected, again.maps.first { all -> all.any { it.fingerprint != null } }.first { it.id == added.id }.fingerprint)
+    }
+
+    @Test
+    fun `map follows the server until the player changes it`() = runBlocking {
+        val map = assertNotNull(maps.receive(pinFile, move, 0.5f, follows = true))
+        val print = assertNotNull(map.fingerprint)
+        assertEquals(move to 0.5f, map.move to map.opacity)
+        val next = move.copy(turn = 45.0)
+        maps.follow(print, next, 0.7f)
+        assertEquals(next to 0.7f, reopened().let { it.move to it.opacity })
+
+        // То же самое значение картой игрока её не делает, глаз тоже.
+        maps.move(map.id, next)
+        maps.show(map.id, false)
+        maps.follow(print, null, 1f)
+        assertNull(reopened().move)
+
+        maps.setOpacity(map.id, 0.3f)
+        maps.follow(print, move, 1f)
+        assertEquals(null to 0.3f, reopened().let { it.move to it.opacity })
     }
 
     @Test

@@ -6,6 +6,7 @@ import app.meshmap.design.Palette
 import app.meshmap.design.Sign
 import app.meshmap.design.color
 import app.meshmap.design.distanceTo
+import app.meshmap.engine.Game
 import app.meshmap.engine.Marker
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
@@ -44,7 +45,7 @@ internal fun buildScene(state: GameState, view: Viewport?, selected: Long?, sele
         background = state.settings.background,
         drawings = state.maps.map { it.drawing },
         opacities = state.maps.associate { it.drawing to it.opacity },
-        units = single.map { (seen) -> unit(seen, now, state.settings.showCallsigns, colors) } + listOfNotNull(selfUnit(state, game.me)),
+        units = single.map { (seen) -> unit(seen, now, state.settings.showCallsigns, colors) } + listOfNotNull(selfUnit(state, game, colors)),
         groups = crowded.map(::group),
         markers = game.markers
             .filter { state.settings.showOthersMarkers || it.author == game.me }
@@ -101,8 +102,16 @@ internal fun Player.sign(now: Long): Sign = when (vitals) {
 /** Цвет, который боец выбрал себе сам. */
 internal val Player.paint: Color get() = UnitColor.of(color).color
 
-private fun selfUnit(state: GameState, me: Long): MapUnit? = state.self?.let { self ->
-    MapUnit(me, if (self.live) Sign.Me else Sign.MeLost, self.place, self.course, label = null)
+private fun selfUnit(state: GameState, game: Game, colors: Palette): MapUnit? = state.self?.let { self ->
+    val vitals = game.self?.vitals ?: Vitals.Alive
+    MapUnit(game.me, if (self.live) Sign.Me else Sign.MeLost, self.place, self.course, label = null, vitals.arrowColor(colors))
+}
+
+/** Цвет моей стрелки на карте и в списке. */
+internal fun Vitals.arrowColor(colors: Palette): Color = when (this) {
+    Vitals.Alive -> colors.self
+    Vitals.Wounded -> colors.medium
+    Vitals.Dead -> colors.dead
 }
 
 private fun Marker.icon(pictures: Map<String, ImageBitmap>): MarkerIcon =

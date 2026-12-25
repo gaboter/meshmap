@@ -28,6 +28,9 @@ public sealed interface Downloaded {
 
 /** Новые версии приложения. Само ничего не проверяет и не скачивает, только когда попросит игрок. */
 public interface Updates {
+    /** Версия, которая стоит сейчас. */
+    public val installed: String
+
     public suspend fun check(): Checked
 
     /** Если эта версия уже скачана, второй раз не качает. [onProgress] получает долю от 0 до 1 в любом потоке. */

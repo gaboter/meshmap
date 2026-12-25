@@ -11,7 +11,7 @@ mod picture;
 mod pmtiles;
 
 pub use drawing::{Drawing, GroundImage, Move, Place, TileFile};
-pub use library::{MapView, Maps, SentFile, Spot};
+pub use library::{MapView, Maps, SharedMap, Spot};
 
 /// Почему файл не стал картой. Текст видит человек.
 #[derive(Debug, PartialEq, Eq)]

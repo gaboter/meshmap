@@ -7,6 +7,8 @@ use hmac::{Hmac, Mac};
 use meshmap_proto::{CellKey, PlayerId, Record, Stamp, Writer};
 use sha2::Sha256;
 
+use crate::MapKeys;
+
 pub type LinkNonce = [u8; 16];
 pub type LinkProof = [u8; 16];
 
@@ -19,6 +21,7 @@ pub struct SquadKeys {
     service: [u8; 16],
     tag: [u8; 4],
     files: [u8; 32],
+    maps: MapKeys,
 }
 
 impl SquadKeys {
@@ -31,6 +34,7 @@ impl SquadKeys {
             service: expand(&source, b"service"),
             tag: expand(&source, b"tag"),
             files: expand(&source, b"files"),
+            maps: MapKeys::new(expand(&source, b"maps"), expand(&source, b"map names")),
         }
     }
 
@@ -50,6 +54,11 @@ impl SquadKeys {
     /// Ключ AES-256 для того, что ходит между телефоном и сервером мимо записей: карт и журналов.
     pub fn files_key(&self) -> &[u8; 32] {
         &self.files
+    }
+
+    /// Для карт, которыми делятся по Bluetooth.
+    pub fn maps(&self) -> &MapKeys {
+        &self.maps
     }
 
     pub fn seal(&self, key: CellKey, stamp: Stamp, plain: &[u8]) -> Record {

@@ -4,8 +4,8 @@ import { days } from '../lib/format.js'
 import { change, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
 import { Back, Button, Field, Hint, Link } from '../ui/controls.js'
+import { HelpButton } from './help.js'
 import { Invitation } from './link.js'
-import { UpdateButton } from './update.js'
 
 const draft = { name: '', computer: null }
 
@@ -16,7 +16,7 @@ export function Start() {
     h('div', { class: `start ${Screen ? 'one' : ''}` },
       h('img', { class: 'logo', src: '/logo/lockup.svg', alt: 'meshmap' }),
       h('div', { class: 'cards' }, Screen ? Screen() : [HaveSquad(), Choice()])),
-    UpdateButton())
+    HelpButton())
 }
 
 const HaveSquad = () =>

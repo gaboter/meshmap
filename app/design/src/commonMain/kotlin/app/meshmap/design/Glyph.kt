@@ -71,12 +71,14 @@ public enum class Glyph(internal val resource: DrawableResource) {
     Letters(Res.drawable.ic_letters),
     Home(Res.drawable.ic_home),
     Power(Res.drawable.ic_power),
+    Help(Res.drawable.ic_help),
+    NoInternet(Res.drawable.ic_no_internet),
 }
 
 /** Цветные знаки: их цвет несёт смысл. От темы меняется только оттенок, а цвета бойцов у обеих тем одни. */
-public enum class Sign(/** `null`: рисует [AllyPainter]. */ internal val resource: DrawableResource?) {
-    Me(Res.drawable.ic_unit_me),
-    MeLost(Res.drawable.ic_unit_me_lost),
+public enum class Sign(/** `null`: рисует [ArrowPainter] или [AllyPainter]. */ internal val resource: DrawableResource?) {
+    Me(null),
+    MeLost(null),
     Ally(null),
     AllyOld(null),
     Wounded(Res.drawable.ic_unit_wounded),

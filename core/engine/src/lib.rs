@@ -5,14 +5,15 @@
 mod api;
 mod engine;
 mod game;
+mod hex;
 mod recorder;
 mod server;
 mod snapshot;
 mod tracker;
 
-pub use api::{Action, Event, Fix, MarkerType, Now, Outcome, Query, Refusal, VitalsType};
+pub use api::{Action, Event, Fix, MapPlace, MarkerType, Now, Outcome, Query, Refusal, VitalsType};
 pub use engine::{Engine, EngineError, Role};
 pub use snapshot::{
-    Answer, CodeSnapshot, GameCard, GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, Place, PlayerSnapshot, ServerCardSnapshot,
-    RecordingSnapshot, ServerSnapshot, Snapshot, TrackCard, TrackPointSnapshot, TrailSnapshot,
+    Answer, CodeSnapshot, GameCard, GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, Place,
+    PlayerSnapshot, RecordingSnapshot, ServerCardSnapshot, ServerSnapshot, Snapshot, TrackCard, TrackPointSnapshot, TrailSnapshot,
 };

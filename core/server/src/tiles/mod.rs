@@ -1,33 +1,27 @@
-//! Плитки обычной карты: из сохранённых областей, а чего там нет, из интернета.
+//! Плитки обычной карты из интернета. Помнит их только браузер.
 
 mod area;
-mod regions;
-mod source;
-mod store;
 
-use std::path::Path;
-use std::sync::Arc;
+use std::io::Write;
+use std::time::Duration;
 
-use rusqlite::Result;
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use reqwest::{header, Client, StatusCode};
 use tokio::sync::Semaphore;
 
 pub use area::{Area, Layer, Tile};
-pub use regions::{Estimate, OfflineView};
-pub use source::MAX_TILE_BYTES;
 
-use crate::journal::{self, Part};
-use regions::Regions;
-use source::{Fetched, Source};
-use store::Store;
-
-/// Карту смотрят глазами, поэтому быстрее, чем скачиваются области, но без наглости.
-const VIEWING_AT_ONCE: usize = 6;
+/// Самая тяжёлая городская плитка в разы меньше.
+pub const MAX_TILE_BYTES: usize = 8 * 1024 * 1024;
+/// Карту раздают бесплатно, поэтому просим без наглости.
+const AT_ONCE: usize = 6;
+/// Карта OpenStreetMap от VersaTiles, та же, что в телефоне.
+const SERVER: &str = "https://tiles.versatiles.org/tiles";
 
 pub struct Tiles {
-    store: Arc<Store>,
-    source: Arc<Source>,
-    regions: Arc<Regions>,
-    viewing: Semaphore,
+    client: Client,
+    places: Semaphore,
 }
 
 /// Плитка для страницы.
@@ -36,46 +30,48 @@ pub enum Shown {
     Tile(Vec<u8>),
     /// Здесь на карте пусто.
     Empty,
-    /// Не сохранена, а интернета нет.
+    /// Интернета нет, или источник не ответил.
     Missing,
 }
 
 impl Tiles {
-    pub fn open(path: &Path) -> Result<Arc<Self>> {
-        let store = Arc::new(Store::open(path)?);
-        let source = Arc::new(Source::new());
-        let regions = Regions::start(store.clone(), source.clone())?;
-        Ok(Arc::new(Self { store, source, regions, viewing: Semaphore::new(VIEWING_AT_ONCE) }))
+    pub fn new() -> Self {
+        let client = crate::web::client().timeout(Duration::from_secs(30)).build().expect("настройки клиента верные");
+        Self { client, places: Semaphore::new(AT_ONCE) }
     }
 
-    pub fn regions(&self) -> &Regions {
-        &self.regions
+    pub async fn show(&self, tile: Tile) -> Shown {
+        let Ok(_place) = self.places.acquire().await else { return Shown::Missing };
+        self.fetch(tile).await.unwrap_or(Shown::Missing)
     }
 
-    /// `save`: человек включил «Сохранять просмотренное».
-    pub async fn show(&self, tile: Tile, save: bool) -> Shown {
-        match self.store.read(tile) {
-            Ok(Some(data)) if data.is_empty() => return Shown::Empty,
-            Ok(Some(data)) => return Shown::Tile(data),
-            Ok(None) => {}
-            Err(error) => store_failed(&error),
-        }
-        let Ok(_place) = self.viewing.acquire().await else { return Shown::Missing };
-        let data = match self.source.fetch(tile).await {
-            Fetched::Tile(data) => data,
-            Fetched::Empty => Vec::new(),
-            Fetched::Busy(_) | Fetched::Failed(_) => return Shown::Missing,
+    async fn fetch(&self, tile: Tile) -> reqwest::Result<Shown> {
+        let Tile { layer, zoom, x, y } = tile;
+        let folder = match layer {
+            Layer::Osm => "osm",
+            Layer::Contours => "contour-vector",
+            Layer::Satellite => "satellite-raster",
         };
-        // Спутник не сохраняем: он большой, а источник раздаёт его для просмотра.
-        if save && tile.layer != Layer::Satellite {
-            if let Err(error) = self.store.save(tile, &data, true) {
-                store_failed(&error);
-            }
+        let request = self.client.get(format!("{SERVER}/{folder}/{zoom}/{x}/{y}")).header(header::ACCEPT_ENCODING, "gzip");
+        let answer = request.send().await?;
+        if matches!(answer.status(), StatusCode::NO_CONTENT | StatusCode::NOT_FOUND) {
+            return Ok(Shown::Empty);
         }
-        if data.is_empty() { Shown::Empty } else { Shown::Tile(data) }
+        let answer = answer.error_for_status()?;
+        let packed = answer.headers().get(header::CONTENT_ENCODING).is_some_and(|value| value == "gzip");
+        if answer.content_length().is_some_and(|size| size > MAX_TILE_BYTES as u64) {
+            return Ok(Shown::Missing);
+        }
+        let data = answer.bytes().await?.to_vec();
+        Ok(match layer {
+            _ if data.is_empty() => Shown::Empty,
+            Layer::Osm | Layer::Contours if !packed => Shown::Tile(gzip(&data)),
+            _ => Shown::Tile(data),
+        })
     }
 }
 
-fn store_failed(error: &rusqlite::Error) {
-    journal::error(Part::Maps, "tiles_failed", "База карт не отвечает", &[("why", error)]);
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut out = GzEncoder::new(Vec::new(), Compression::default());
+    out.write_all(data).and_then(|()| out.finish()).expect("запись в память не ошибается")
 }

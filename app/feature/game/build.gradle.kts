@@ -12,4 +12,8 @@ kotlin {
     sourceSets.commonTest.dependencies {
         implementation(libs.kotlin.test)
     }
+    sourceSets.jvmTest.dependencies {
+        // Чтобы нажимать на настоящем экране.
+        implementation(compose.desktop.currentOs)
+    }
 }

@@ -1,10 +1,7 @@
 package app.meshmap.design
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -13,25 +10,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.unit.dp
-import app.meshmap.preferences.UnitColor
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 
-/** Знак в цветах текущей темы. Моя стрелка того цвета, который выбрал игрок. */
+/** Знак в цветах текущей темы. Стрелка и кружок здесь живые, другие их цвета задают [ArrowPainter] и [AllyPainter]. */
 @Composable
 public fun rememberSignPainter(sign: Sign): Painter {
     val colors = MeshmapTheme.colors
-    val resource = sign.resource ?: return remember(sign, colors) { AllyPainter(colors.team, colors.outline, old = sign == Sign.AllyOld) }
+    val resource = sign.resource ?: return remember(sign, colors) {
+        when (sign) {
+            Sign.Me, Sign.MeLost -> ArrowPainter(colors.self, colors.outline, hollow = sign == Sign.MeLost)
+            else -> AllyPainter(colors.team, colors.outline, old = sign == Sign.AllyOld)
+        }
+    }
     return rememberRecolored(resource, colors) { colors.paint(sign, it) }
-}
-
-/** Моя стрелка любого цвета из списка, даже если он не выбран. */
-@Composable
-public fun ArrowIcon(color: UnitColor, modifier: Modifier = Modifier) {
-    val colors = MeshmapTheme.colors
-    val painted = remember(colors, color) { colors.copy(self = color.color) }
-    Image(rememberRecolored(checkNotNull(Sign.Me.resource), painted) { painted.paint(Sign.Me, it) }, contentDescription = null, modifier.size(40.dp))
 }
 
 /** Картинки нарисованы в ночных цветах. [key] меняется вместе с тем, во что [paint] их перекрашивает. */
@@ -46,7 +38,7 @@ internal fun Palette.paint(sign: Sign, night: Color): Color {
     val marker = sign >= Sign.Infantry
     val color = when (night.copy(alpha = 1f)) {
         NightPalette.outline -> outline
-        NightPalette.self -> if (sign == Sign.Dead) onDead else self
+        NightPalette.onDead -> onDead
         NightPalette.dead -> dead
         NightPalette.enemy -> enemy
         NightPalette.own -> if (marker) own else good

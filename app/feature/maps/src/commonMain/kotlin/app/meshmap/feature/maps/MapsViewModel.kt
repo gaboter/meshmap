@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import app.meshmap.atlas.Adding
 import app.meshmap.atlas.Draft
 import app.meshmap.atlas.FoundPlace
+import app.meshmap.atlas.IncomingMap
+import app.meshmap.atlas.IncomingMaps
 import app.meshmap.atlas.LayerChoice
 import app.meshmap.atlas.MyMap
 import app.meshmap.atlas.MyMaps
@@ -17,7 +19,9 @@ import app.meshmap.atlas.OfflineRegion
 import app.meshmap.atlas.PlaceSearch
 import app.meshmap.atlas.RegionSize
 import app.meshmap.atlas.SearchResult
+import app.meshmap.atlas.Sharing
 import app.meshmap.atlas.ViewedTiles
+import app.meshmap.engine.Snapshot
 import app.meshmap.files.PickedFile
 import app.meshmap.geo.Bounds
 import app.meshmap.geo.Coverage
@@ -44,8 +48,8 @@ public sealed interface Search {
     public data class Done(val result: SearchResult) : Search
 }
 
-/** Своя карта, которую подгоняют, и рамка вокруг неё на месте из файла. */
-internal class Moving(val map: MyMap, val home: Placement)
+/** Своя карта, которую подгоняют, и рамка вокруг неё: на месте из файла и там, где она была вначале. */
+internal class Moving(val map: MyMap, val home: Placement, val start: Placement)
 
 public class MapsViewModel(
     private val session: GameSession,
@@ -55,11 +59,15 @@ public class MapsViewModel(
     private val places: PlaceSearch,
     public val coverage: Coverage,
     private val gameCamera: MapCamera,
+    private val incomingMaps: IncomingMaps = IncomingMaps.None,
 ) : ViewModel() {
 
     public val maps: StateFlow<List<MyMap>> = myMaps.maps
     public val adding: StateFlow<Adding?> = myMaps.adding
     public val draft: StateFlow<Draft?> = myMaps.draft
+
+    /** Карты, которых на телефоне ещё нет: с сервера и от бойцов. */
+    public val incoming: StateFlow<List<IncomingMap>> = incomingMaps.maps
     public val regions: StateFlow<List<OfflineRegion>> = offlineMaps.regions
     public val viewed: StateFlow<ViewedTiles> = offlineMaps.viewed
     public val search: StateFlow<Search> get() = searching
@@ -69,6 +77,15 @@ public class MapsViewModel(
 
     /** Что видно на карте, пока ставят картинку или подгоняют свою карту. */
     public val layerChoice: LayerChoice = LayerChoice(preferences.settings.map { it.background }, myMaps.maps, viewModelScope)
+
+    /** Открыт отряд, а не одна карта: есть с кем делиться. */
+    public val inSquad: StateFlow<Boolean> =
+        session.snapshot.map { it.inSquad }.stateIn(viewModelScope, SharingStarted.Eagerly, session.snapshot.value.inSquad)
+
+    private val sharingFlow = MutableStateFlow<Sharing?>(null)
+
+    /** Чем кончилось «Поделиться с отрядом». `null`: сказать нечего. */
+    public val sharing: StateFlow<Sharing?> = sharingFlow
 
     private val searching = MutableStateFlow<Search>(Search.Idle)
     private var searchJob: Job? = null
@@ -142,8 +159,9 @@ public class MapsViewModel(
     /** Начинает подгонку уже добавленной карты. `false`, если её нельзя двигать. */
     public fun startMoving(map: MyMap): Boolean {
         val home = frameOf(map.original)?.takeIf { map.canMove } ?: return false
-        moving = Moving(map, home)
-        placement = map.move?.let(home::movedBy) ?: home
+        val start = map.move?.let(home::movedBy) ?: home
+        moving = Moving(map, home, start)
+        placement = start
         opacity = map.opacity
         layerChoice.reset()
         return true
@@ -155,8 +173,10 @@ public class MapsViewModel(
     }
 
     public fun saveMoving() {
-        val (map, home) = moving?.let { it.map to it.home } ?: return
-        val move = placement?.moveFrom(home)
+        val moving = moving ?: return
+        val map = moving.map
+        // Рамка хранит место не точь-в-точь, а карта, которую не трогали, должна и дальше следовать за сервером.
+        val move = if (placement == moving.start) map.move else placement?.moveFrom(moving.home)
         myMaps.move(map.id, move)
         myMaps.setOpacity(map.id, opacity)
         lookAt(map.copy(drawing = move?.applyTo(map.original) ?: map.original))
@@ -185,6 +205,22 @@ public class MapsViewModel(
     public fun share(map: MyMap, onReady: (path: String) -> Unit) {
         viewModelScope.launch { withContext(Dispatchers.Default) { myMaps.sourceOf(map.id) }?.let(onReady) }
     }
+
+    public fun shareWithSquad(map: MyMap) {
+        viewModelScope.launch { sharingFlow.value = incomingMaps.share(map) }
+    }
+
+    public fun forgetSharing() {
+        sharingFlow.value = null
+    }
+
+    // --- Карты с сервера и от бойцов
+
+    public fun download(map: IncomingMap): Unit = incomingMaps.download(map.id)
+
+    public fun cancel(map: IncomingMap): Unit = incomingMaps.cancel(map.id)
+
+    public fun decline(map: IncomingMap): Unit = incomingMaps.decline(map.id)
 
     /** Если я не на этой карте, игра покажет её сама. Иначе камера остаётся со мной. */
     private fun lookAt(map: MyMap) {
@@ -232,3 +268,5 @@ public class MapsViewModel(
         const val DRAFT_OPACITY = 0.7f
     }
 }
+
+private val Snapshot?.inSquad: Boolean get() = this?.game?.solo == false

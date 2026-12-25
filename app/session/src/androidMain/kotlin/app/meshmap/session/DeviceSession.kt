@@ -216,7 +216,7 @@ public class DeviceSession(
 }
 
 private fun RadioEvent.toEvent(): Event = when (this) {
-    is RadioEvent.PeerSeen -> Event.PeerSeen(peer)
+    is RadioEvent.PeerSeen -> Event.PeerSeen(peer, rssi)
     is RadioEvent.ConnectFailed -> Event.ConnectFailed(peer)
     is RadioEvent.LinkUp -> Event.LinkUp(link, outgoing, mtu)
     is RadioEvent.LinkDown -> Event.LinkDown(link)

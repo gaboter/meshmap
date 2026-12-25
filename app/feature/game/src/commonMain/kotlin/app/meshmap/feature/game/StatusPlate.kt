@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.meshmap.design.AllyIcon
+import app.meshmap.design.ArrowIcon
 import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
 import app.meshmap.design.Label
@@ -56,6 +59,7 @@ import app.meshmap.server.ServerQuality
 import app.meshmap.server.ServerStatus
 import app.meshmap.session.GpsStatus
 import app.meshmap.session.RadioStatus
+import app.meshmap.session.SelfPlace
 import kotlinx.coroutines.flow.StateFlow
 
 /** Точность хуже этой уже заметна на карте, метры. */
@@ -64,7 +68,8 @@ private const val WEAK_GPS_M = 15.0
 /**
  * Плашка слева сверху: сколько телефонов рядом, спутников и как связь с сервером.
  *
- * Раскрывается в список отряда. Если связь или GPS не работают, сама показывает кнопку, как это исправить.
+ * Раскрывается в список отряда. Если связь или GPS не работают, вверху списка стоит кнопка, как это исправить.
+ * Сама раскрывается, только когда сменился код отряда.
  */
 @Composable
 internal fun BoxScope.StatusPlate(
@@ -80,8 +85,8 @@ internal fun BoxScope.StatusPlate(
     landscape: Boolean,
 ) {
     val game = state.game ?: return
-    val fixes = fixesFor(state)
-    val expanded = open || fixes.isNotEmpty() || game.lockedOut
+    val fixes = if (open) fixesFor(state) else emptyList()
+    val expanded = open || game.lockedOut
 
     // Нажатие мимо раскрытого списка только закрывает его.
     if (open) Box(Modifier.fillMaxSize().clickable(null, null, onClick = onToggle))
@@ -96,22 +101,43 @@ internal fun BoxScope.StatusPlate(
     ) {
         Counters(state, server, gridSide, onToggle)
         if (expanded) {
-            Column(
-                Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(Space.s),
-            ) {
-                if (game.lockedOut) LockedOut(onScan)
-                fixes.forEach { WideButton(it.text, it.action, glyph = it.glyph, primary = true, large = true) }
-                if (open && game.solo) {
-                    WideButton("Сканировать код отряда", onScan, glyph = Glyph.Code, primary = true, large = true)
-                    WideButton("Создать отряд", onCreate, glyph = Glyph.Plus, large = true)
-                } else if (open) {
-                    Squad(game, server, onRetryServer, state.self?.place, onUnit, columns = if (twoColumns) 2 else 1)
+            val inside = Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp)
+            val troubles: (@Composable () -> Unit)? = if (game.lockedOut || fixes.isNotEmpty()) {
+                { Troubles(game.lockedOut, onScan, fixes, inRow = twoColumns) }
+            } else {
+                null
+            }
+            if (open && !game.solo) {
+                Squad(game, server, onRetryServer, state.self, onUnit, columns = if (twoColumns) 2 else 1, inside, troubles)
+            } else {
+                Column(inside.verticalScroll(rememberScrollState()), Arrangement.spacedBy(Space.s)) {
+                    troubles?.invoke()
+                    if (open) {
+                        WideButton("Сканировать код отряда", onScan, glyph = Glyph.Code, primary = true, large = true)
+                        WideButton("Создать отряд", onCreate, glyph = Glyph.Plus, large = true)
+                    }
                 }
             }
         }
     }
 }
+
+/** Что мешает игре и как это исправить. На невысоком экране листается вместе со списком. */
+@Composable
+private fun Troubles(lockedOut: Boolean, onScan: () -> Unit, fixes: List<Fix>, inRow: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        if (lockedOut) LockedOut(onScan)
+        if (inRow) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) { fixes.forEach { FixButton(it, Modifier.weight(1f)) } }
+        } else {
+            fixes.forEach { FixButton(it) }
+        }
+    }
+}
+
+@Composable
+private fun FixButton(fix: Fix, modifier: Modifier = Modifier) =
+    WideButton(fix.text, fix.action, modifier, fix.glyph, primary = true, large = true)
 
 private class Fix(val text: String, val glyph: Glyph, val action: () -> Unit)
 
@@ -206,22 +232,28 @@ private fun Squad(
     game: Game,
     server: StateFlow<ServerStatus?>,
     onRetryServer: () -> Unit,
-    from: Place?,
+    self: SelfPlace?,
     onUnit: (Player) -> Unit,
     columns: Int,
+    modifier: Modifier,
+    /** Стоит над списком. */
+    top: (@Composable () -> Unit)?,
 ) {
+    val from = self?.place
     val others = remember(game.players, from) {
         game.others.map { it to it.distanceFrom(from) }.sortedBy { (_, distance) -> distance ?: Double.MAX_VALUE }
     }
     LazyVerticalGrid(
         GridCells.Fixed(columns),
+        modifier,
         verticalArrangement = Arrangement.spacedBy(Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
+        if (top != null) item(span = { GridItemSpan(maxLineSpan) }) { top() }
         game.server?.let { item(key = it.card.id, span = { GridItemSpan(maxLineSpan) }) { NearbyServer(it.card.name, server, onRetryServer) } }
-        game.self?.let { me -> item(key = me.id) { SquadRow(me, null, game.captain == me.id, isMe = true, onClick = null) } }
+        game.self?.let { me -> item(key = me.id) { MyRow(me, live = self?.live == true, captain = game.captain == me.id) } }
         items(others, key = { (player, _) -> player.id }) { (player, distance) ->
-            SquadRow(player, distance, game.captain == player.id, isMe = false, onClick = { onUnit(player) })
+            SquadRow(player, distance, game.captain == player.id, onClick = { onUnit(player) })
         }
     }
 }
@@ -234,17 +266,26 @@ private fun NearbyServer(name: String, server: StateFlow<ServerStatus?>, onRetry
 }
 
 @Composable
-internal fun SquadRow(player: Player, distance: Double?, captain: Boolean, isMe: Boolean, onClick: (() -> Unit)?) {
-    NearbyRow(
-        onClick = onClick,
-        leading = { if (isMe) Icon(Sign.Me) else UnitIcon(player) },
-        title = {
-            if (captain) Icon(Glyph.Captain, modifier = Modifier.semantics { contentDescription = "Капитан" })
-            Label(player.name, style = MeshmapTheme.type.strong)
-        },
-        distance = distance,
-        trailing = { if (!isMe) Box(Modifier.size(Size.iconLarge)) { player.link?.let { Icon(Sign.of(it)) } } },
-    )
+private fun MyRow(me: Player, live: Boolean, captain: Boolean) = NearbyRow(
+    onClick = null,
+    leading = { ArrowIcon(me.vitals.arrowColor(MeshmapTheme.colors), hollow = !live) },
+    title = { SquadName(me, captain) },
+    distance = null,
+)
+
+@Composable
+internal fun SquadRow(player: Player, distance: Double?, captain: Boolean, onClick: () -> Unit) = NearbyRow(
+    onClick = onClick,
+    leading = { UnitIcon(player) },
+    title = { SquadName(player, captain) },
+    distance = distance,
+    trailing = { Box(Modifier.size(Size.iconLarge)) { player.link?.let { Icon(Sign.of(it)) } } },
+)
+
+@Composable
+private fun SquadName(player: Player, captain: Boolean) {
+    if (captain) Icon(Glyph.Captain, modifier = Modifier.semantics { contentDescription = "Капитан" })
+    Label(player.name, style = MeshmapTheme.type.strong)
 }
 
 /** Тот же знак бойца, что на карте. */

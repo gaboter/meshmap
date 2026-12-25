@@ -7,7 +7,9 @@ import app.meshmap.journal.info
 import app.meshmap.journal.warn
 import app.meshmap.server.ServerStatus.Phase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -37,6 +39,7 @@ import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -53,7 +56,7 @@ public class WebSocketServerLink(
     scope: CoroutineScope,
     private val pastVpn: PastVpn = PastVpn(),
     private val now: () -> Long = System::currentTimeMillis,
-) : ServerLink {
+) : ServerLink, MapServer {
 
     private sealed interface Frame {
         data object Opened : Frame
@@ -145,18 +148,30 @@ public class WebSocketServerLink(
         HandOver.NoAnswer
     }
 
-    /** Скачивает карту, которую прислал штаб. */
-    public suspend fun download(file: ServerFile, into: File): Unit = withContext(Dispatchers.IO) {
-        request("files/${file.id}") { get() }.use { answer ->
-            val body = answer.body ?: throw IOException("Пустой ответ")
-            into.outputStream().buffered().use { out -> seal().openFile(body.byteStream(), out) }
+    override suspend fun download(file: ServerFile, into: File, onProgress: (bytes: Long) -> Unit): Unit = withContext(Dispatchers.IO) {
+        if (into.length() == file.bytes) return@withContext
+        RandomAccessFile(into, "rw").use { out ->
+            // Часть, которую не успели дописать, качаем заново.
+            val first = if (out.length() < file.bytes) (out.length() / Seal.PART).toInt() else 0
+            out.setLength(first.toLong() * Seal.PART)
+            out.seek(out.length())
+            onProgress(out.length())
+            val seal = seal()
+            request("files/${file.id}?from=$first", { get() }) { answer ->
+                val body = answer.body ?: throw IOException("Пустой ответ")
+                seal.openFile(body.byteStream(), first) { part ->
+                    if (out.length() + part.size > file.bytes) throw IOException("Файл больше обещанного")
+                    out.write(part)
+                    onProgress(out.length())
+                }
+            }
         }
     }
 
     /** Отправляет строки журнала. */
     public suspend fun sendJournal(lines: ByteArray): Unit = withContext(Dispatchers.IO) {
         val packed = ByteArrayOutputStream().also { bytes -> GZIPOutputStream(bytes).use { it.write(lines) } }
-        request("logs?player=${target.value?.player}") { post(seal().close(packed.toByteArray()).toRequestBody()) }.close()
+        request("logs?player=${target.value?.player}", { post(seal().close(packed.toByteArray()).toRequestBody()) }) {}
     }
 
     // --- Соединение
@@ -281,20 +296,39 @@ public class WebSocketServerLink(
         connection.openedWith = key
         when (val letter = json.decodeFromString(Letter.serializer(), plain.decodeToString())) {
             is Letter.Status -> change { it.copy(phones = letter.phones.toSet()) }
-            is Letter.Files -> filesFlow.value = letter.files.map { ServerFile(it.id, it.name, it.bytes) }
+            is Letter.Maps -> filesFlow.value = letter.maps
+                // Из отпечатка потом строится имя файла.
+                .filter { FINGERPRINT.matches(it.id) && it.bytes > 0 }
+                .map { ServerFile(it.id, it.name, it.bytes, it.place, it.opacity.coerceIn(0f, 1f)) }
             is Letter.Hello -> Unit
         }
     }
 
     private fun seal() = Seal(target.value?.filesKey ?: throw IOException("Сервера нет"))
 
-    private fun request(path: String, method: Request.Builder.() -> Request.Builder): Response {
+    private suspend fun request(path: String, method: Request.Builder.() -> Request.Builder, read: (Response) -> Unit): Unit = coroutineScope {
         val way = live ?: throw IOException("Сервер не на связи")
-        val answer = way.client.newCall(Request.Builder().url("${way.address}/$path").method().build()).execute()
-        if (answer.isSuccessful) return answer
-        answer.close()
-        throw IOException("Сервер ответил ${answer.code}")
+        val call = way.client.newCall(Request.Builder().url("${way.address}/$path").method().build())
+        // Чтение из сети само об отмене не узнает.
+        val guard = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        call.execute().use { answer ->
+            when {
+                answer.isSuccessful -> read(answer)
+                answer.code == HTTP_TOO_MANY || answer.code == HTTP_UNAVAILABLE -> throw ServerBusy(answer.waitMs)
+                else -> throw IOException("Сервер ответил ${answer.code}")
+            }
+        }
+        guard.cancel()
     }
+
+    private val Response.waitMs: Long
+        get() = (header("Retry-After")?.toLongOrNull() ?: BUSY_SECONDS).coerceIn(1, LONGEST_BUSY_SECONDS) * 1_000
 
     /** С включённым VPN к каждому адресу пробуем обе дороги: домой сначала мимо него, в интернет сначала через него. */
     private fun ways(addresses: List<String>) = addresses.flatMap { address ->
@@ -362,5 +396,10 @@ public class WebSocketServerLink(
         const val SILENT = "сервер замолчал"
         const val HTTP_DONE = 204
         const val HTTP_CONFLICT = 409
+        const val HTTP_TOO_MANY = 429
+        const val HTTP_UNAVAILABLE = 503
+        const val BUSY_SECONDS = 5L
+        const val LONGEST_BUSY_SECONDS = 60L
+        val FINGERPRINT = Regex("[0-9a-f]{64}")
     }
 }

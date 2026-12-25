@@ -4,7 +4,6 @@ import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
@@ -34,10 +33,10 @@ internal class Seal(base64Key: String) {
         }
     }
 
-    /** Файл, запечатанный по частям. Обрезать его или поменять части местами нельзя: у каждой записан номер. */
-    fun openFile(sealed: InputStream, plain: OutputStream) {
+    /** Файл, запечатанный по частям, начиная с части [first]. Обрезать его или поменять части местами нельзя: у каждой записан номер. */
+    fun openFile(sealed: InputStream, first: Int = 0, onPart: (ByteArray) -> Unit) {
         val input = DataInputStream(sealed.buffered())
-        var number = 0
+        var number = first
         var length = input.readInt()
         while (true) {
             if (length !in NONCE + TAG..MAX_PART) throw IOException("Неверная длина части $number: $length")
@@ -48,7 +47,7 @@ internal class Seal(base64Key: String) {
                 null
             }
             val context = ByteBuffer.allocate(5).putInt(number).put(if (next == null) 1 else 0).array()
-            plain.write(open(part, context) ?: throw IOException("Часть $number не открылась"))
+            onPart(open(part, context) ?: throw IOException("Часть $number не открылась"))
             length = next ?: return
             number++
         }
@@ -57,11 +56,14 @@ internal class Seal(base64Key: String) {
     private fun cipher(mode: Int, nonce: ByteArray) =
         Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, key, GCMParameterSpec(TAG * 8, nonce)) }
 
-    private companion object {
-        const val NONCE = 12
-        const val TAG = 16
-        const val MAX_PART = 1024 * 1024 + NONCE + TAG
-        val NO_CONTEXT = ByteArray(0)
-        val random = SecureRandom()
+    companion object {
+        /** Части файла такого размера, последняя короче. */
+        const val PART = 1024 * 1024
+
+        private const val NONCE = 12
+        private const val TAG = 16
+        private const val MAX_PART = PART + NONCE + TAG
+        private val NO_CONTEXT = ByteArray(0)
+        private val random = SecureRandom()
     }
 }

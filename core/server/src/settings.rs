@@ -28,7 +28,6 @@ pub struct Values {
     /// Сколько байт прошло через туннель в день `tunnel_day`.
     pub tunnel_bytes: u64,
     pub tunnel_day: u32,
-    pub save_viewed: bool,
     /// Поиск мест. Адрес можно заменить на свой сервер Nominatim.
     pub search_url: String,
 }
@@ -44,7 +43,6 @@ impl Default for Values {
             tunnel_registered: false,
             tunnel_bytes: 0,
             tunnel_day: 0,
-            save_viewed: false,
             search_url: "https://nominatim.openstreetmap.org/search".into(),
         }
     }

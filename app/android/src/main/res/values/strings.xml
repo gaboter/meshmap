@@ -3,6 +3,6 @@
     <string name="app_name">meshmap</string>
     <string name="back_again_to_exit">Нажмите «назад» ещё раз, чтобы выйти</string>
     <string name="journal_not_saved">Журнал не собрался: на телефоне нет места</string>
-    <string name="update_latest">Установлена последняя версия</string>
-    <string name="update_no_answer">Не удалось проверить. Нужен интернет.</string>
+    <string name="maps_channel">Карты от бойцов</string>
+    <string name="map_shared">Карта предложена отряду. Оставайтесь рядом, пока её качают</string>
 </resources>

@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -43,6 +45,7 @@ public actual fun MapSurface(
     val images = rememberMapImages()
     val colors = MeshmapTheme.colors
     val density = LocalDensity.current
+    val shown by rememberUpdatedState(scene)
     val pictures = remember(scene.drawings) {
         scene.drawings.flatMap { it.images }.associateWith { loadPicture(it.file, MAX_SIDE) }
     }
@@ -59,7 +62,7 @@ public actual fun MapSurface(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onLongPress = { at -> camera.view?.let { onLongPress(it.toPlace(ScreenPoint(at.x.toDouble(), at.y.toDouble())), at) } },
-                    onTap = { onTap(emptyList()) },
+                    onTap = { at -> onTap(camera.view?.let { shown.targetsAt(at, it) }.orEmpty()) },
                 )
             },
     ) {
@@ -109,6 +112,15 @@ public actual fun MapSurface(
 }
 
 private const val MAX_SIDE = 2048
+private const val TOUCH_RADIUS_DP = 32
+
+/** Бойцы и метки под пальцем, ближайшие первыми. */
+private fun MapScene.targetsAt(finger: Offset, view: Viewport): List<MapTarget> {
+    fun Place.distance() = view.toScreen(this).let { (Offset(it.x.toFloat(), it.y.toFloat()) - finger).getDistance() }
+    val places = units.map { MapTarget.Unit(it.id) to it.place } + markers.map { MapTarget.Marker(it.id) to it.place }
+    return places.filter { (_, place) -> place.distance() < TOUCH_RADIUS_DP * view.density }
+        .sortedBy { (_, place) -> place.distance() }.map { (target, _) -> target }
+}
 
 private class CanvasActions(private val camera: MapCamera) : MapCamera.Actions {
     override fun zoomBy(step: Double) = change { it.copy(zoom = it.zoom + step) }

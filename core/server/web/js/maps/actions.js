@@ -54,9 +54,6 @@ export async function removeMap(id) {
   await wish(ask(`/api/maps/${id}`, { method: 'DELETE' }))
 }
 
-export const sendMap = id => wish(ask(`/api/maps/${id}/send`, { method: 'POST' }))
-export const stopSending = id => wish(ask(`/api/maps/${id}/send`, { method: 'DELETE' }))
-
 /** Файл можно просто бросить в окно. */
 export function listenToDrops() {
   let depth = 0

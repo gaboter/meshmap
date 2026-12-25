@@ -25,6 +25,8 @@ pub enum Output {
     Disconnect(LinkId),
     Send { link: LinkId, packet: Vec<u8> },
     Received { link: LinkId, records: Vec<Record> },
+    /// Сосед по Bluetooth прислал сообщение не о записях.
+    Extra { peer: PlayerId, message: Vec<u8> },
     /// Изменился список прямых соединений.
     LinksChanged,
 }
@@ -47,12 +49,29 @@ impl Mesh {
             .filter_map(|session| Some((session.known_peer()?, session.quality())))
     }
 
+    /// Соседи по Bluetooth с тем же кодом. `true`: важного для них сейчас нет, можно слать карту.
+    pub fn bluetooth_neighbours(&self) -> Vec<(PlayerId, bool)> {
+        let main = self.main_links();
+        self.narrow()
+            .filter(|session| session.is_in_step())
+            .filter_map(|session| Some((session.known_peer()?, session)))
+            .filter(|(peer, session)| main[peer] == session.link)
+            .map(|(peer, session)| (peer, session.is_idle()))
+            .collect()
+    }
+
+    pub fn send_extra(&mut self, peer: PlayerId, message: Vec<u8>, now: Millis) -> Vec<Output> {
+        let Some(link) = self.main_links().get(&peer).copied() else { return Vec::new() };
+        let packets = self.sessions.get_mut(&link).map(|session| session.extra(message, now)).unwrap_or_default();
+        sends(link, packets).collect()
+    }
+
     pub fn report(&self, now: Millis) -> Vec<LinkReport> {
         self.sessions.values().map(|session| session.report(now)).collect()
     }
 
-    pub fn peer_seen(&mut self, peer: PlayerId, now: Millis) {
-        self.peers.seen(peer, now);
+    pub fn peer_seen(&mut self, peer: PlayerId, rssi: Option<i8>, now: Millis) {
+        self.peers.seen(peer, rssi, now);
     }
 
     pub fn connect_failed(&mut self, peer: PlayerId, now: Millis) {
@@ -109,6 +128,10 @@ impl Mesh {
             Heard::Refused => {
                 out.push(Output::Disconnect(link));
                 out.extend(self.link_down(link, now));
+            }
+            Heard::Extra(message) => {
+                let peer = session.known_peer().expect("сосед с тем же кодом уже представился");
+                out.push(Output::Extra { peer, message });
             }
             Heard::Records(records) => out.push(Output::Received { link, records }),
             Heard::InStep => out.extend(self.admit(link)),
@@ -232,6 +255,7 @@ fn sends(link: LinkId, packets: Vec<Vec<u8>>) -> impl Iterator<Item = Output> {
 #[cfg(test)]
 mod tests {
     use meshmap_crypto::{Identity, Invite};
+    use meshmap_proto::{Status, Vitals};
 
     use super::*;
 
@@ -253,5 +277,34 @@ mod tests {
         assert!(matches!(out[..], [Output::Send { .. }, ..]), "место освободилось");
         let out = mesh.link_up(LinkId(21), LinkKind::Server, 16_000, &world, 2_000);
         assert!(matches!(out[..], [Output::Send { .. }, ..]), "серверу место есть всегда");
+    }
+
+    /// Последние места берегутся для чужой группы, как бы громко ни было слышно своих.
+    #[test]
+    fn strong_signal_does_not_take_the_place_of_a_bridge() {
+        let (now, stamp) = (20_000, Stamp::from_secs(100));
+        let people = [1, 2, 3].map(|secret| Identity::from_secret(&[secret; 32]));
+        let invite = Invite::first([9; 32], people[0].public_key(), 1_766_600_000, 3_600, "тест".into());
+        let (friend, stranger) = (people[1].id(), people[2].id());
+        let [me, known, _] = people;
+        let mut world = World::new(&invite, me);
+        let status = Status { vitals: Vitals::Alive, since: stamp };
+        world.publish_status(status, stamp);
+        world.merge(World::new(&invite, known).publish_status(status, stamp), stamp);
+
+        let seen = |links: u32| {
+            let mut mesh = Mesh::default();
+            for number in 0..links {
+                mesh.link_up(LinkId(number), LinkKind::Bluetooth { outgoing: false }, 512, &world, now);
+            }
+            for at in [now - 10_000, now] {
+                mesh.peer_seen(friend, Some(-40), at);
+                mesh.peer_seen(stranger, Some(-95), at);
+            }
+            mesh.next_peer(&world, now)
+        };
+        assert_eq!(seen(0), Some(friend));
+        assert_eq!(seen(REGULAR_LINKS as u32), Some(stranger));
+        assert_eq!(seen(MAX_LINKS as u32), None);
     }
 }

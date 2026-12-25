@@ -12,6 +12,7 @@ meshmap-proto.workspace = true
 meshmap-crypto.workspace = true
 meshmap-state.workspace = true
 meshmap-mesh.workspace = true
+meshmap-share.workspace = true
 meshmap-store.workspace = true
 base64.workspace = true
 serde.workspace = true

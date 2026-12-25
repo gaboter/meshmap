@@ -18,7 +18,7 @@ use axum::extract::ws::{Message, Utf8Bytes};
 use tokio::sync::{mpsc, watch};
 
 pub use door::Door;
-pub use letters::letters;
+pub use letters::Letter;
 
 /// Больше любой записи ядра, резать их на части незачем.
 const MTU: usize = 16_000;

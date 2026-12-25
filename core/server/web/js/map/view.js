@@ -40,7 +40,7 @@ export class View {
   constructor(map, baseLayers) {
     this.map = map
     this.baseLayers = baseLayers
-    /** Инструмент, который сейчас держит мышь: рамка области или положение картинки. */
+    /** Инструмент, который сейчас держит мышь: положение своей карты. */
     this.tool = null
     this.known = !!localStorage.getItem(PLACE)
     this.painters = []
@@ -162,7 +162,7 @@ export class View {
   }
 }
 
-/** Помнит, каких плиток нет ни на диске, ни в интернете, и время от времени просит их снова. */
+/** Помнит, какие плитки не пришли из интернета, и время от времени просит их снова. */
 class Missing {
   source = 'osm'
   lost = new Set()

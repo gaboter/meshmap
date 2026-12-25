@@ -44,7 +44,7 @@ public fun ColorPicker(selected: UnitColor, onPick: (UnitColor) -> Unit, modifie
                                 this.selected = chosen
                             },
                         contentAlignment = Alignment.Center,
-                    ) { ArrowIcon(color) }
+                    ) { ArrowIcon(color.color, size = Size.iconMain) }
                 }
                 repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
             }

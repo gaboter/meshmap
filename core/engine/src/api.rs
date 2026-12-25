@@ -1,4 +1,5 @@
 use meshmap_proto::{MarkerKind, Vitals};
+use meshmap_share::Placement;
 use serde::{Deserialize, Serialize};
 
 /// Текущее время с двух часов.
@@ -23,6 +24,28 @@ pub struct Fix {
     pub gps_time_ms: Option<u64>,
 }
 
+/// Как карту передвинули относительно её файла: масштаб, поворот по часовой в градусах, потом сдвиг.
+/// Всё в плоскости Меркатора от её начала.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MapPlace {
+    pub scale: f64,
+    pub turn: f64,
+    pub dx: f64,
+    pub dy: f64,
+}
+
+impl From<Placement> for MapPlace {
+    fn from(Placement { scale, turn, dx, dy }: Placement) -> Self {
+        Self { scale, turn, dx, dy }
+    }
+}
+
+impl From<MapPlace> for Placement {
+    fn from(MapPlace { scale, turn, dx, dy }: MapPlace) -> Self {
+        Self { scale, turn, dx, dy }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Event {
@@ -30,7 +53,11 @@ pub enum Event {
     Tick,
 
     // Связь
-    PeerSeen { peer: u32 },
+    PeerSeen {
+        peer: u32,
+        /// Сила его рекламы, дБм. `None`: телефон её не измерил.
+        rssi: Option<i8>,
+    },
     ConnectFailed { peer: u32 },
     LinkUp {
         link: u32,
@@ -83,6 +110,14 @@ pub enum Event {
     /// Сам сервер называет свои имя, ключ и адреса.
     AnnounceServer { code: String },
 
+    // Карта отряду
+    /// Предложить отряду файл карты. Качают его только те, кто согласится.
+    ShareMap { path: String, name: String, place: Option<MapPlace>, opacity: f64 },
+    /// Качать предложенную карту в файл `into`.
+    AcceptMap { map: String, into: String },
+    /// Отклонить или забыть предложение. Повторно оно не всплывёт.
+    DeclineMap { map: String },
+
     // Мои треки
     RecordTrack { on: bool },
     DeleteTrack { track: i64 },
@@ -124,6 +159,10 @@ pub enum Refusal {
     NotAServer,
     /// У этого сервера другой отряд.
     OtherSquad,
+    /// Карта слишком большая, чтобы отдавать её по Bluetooth.
+    MapTooBig,
+    /// Файл карты не читается.
+    MapUnreadable,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]

@@ -1,21 +1,25 @@
 use std::collections::HashSet;
+use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use meshmap_crypto::{Code, Identity, Invite};
+use meshmap_crypto::{Code, Identity, Invite, MapHash};
 use meshmap_mesh::{LinkId, LinkKind, LinkQuality, Mesh, Output};
 use meshmap_proto::{
     CellKind, Extension, GeoPoint, Marker, MarkerSign, PictureId, PlayerId, Position, Profile, Record,
     ServerCard, ServerNote, Stamp, Status, Vitals,
 };
+use meshmap_share::{MapOffer, Moment, Neighbour, ShareError, Sharing, Stage};
 use meshmap_state::{picture_id, KeyNews, MarkerView, Merge, NewCode, PlayerView, TrailPiece, World};
 use meshmap_store::{GameId, Store, StoreError, StoredGame};
 
-use crate::api::{Action, Fix, Now, Outcome};
+use crate::api::{Action, Fix, MapPlace, Now, Outcome, Refusal};
 use crate::engine::Role;
+use crate::hex::hex;
 use crate::server::{show_card, CurrentServer, ServerChoice};
 use crate::snapshot::{
-    GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, Place, PlayerSnapshot, ServerSnapshot, TrailSnapshot,
+    GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, Place, PlayerSnapshot,
+    ServerSnapshot, TrailSnapshot,
 };
 use crate::tracker::Tracker;
 
@@ -39,6 +43,7 @@ pub(crate) struct Game {
     solo: bool,
     world: World,
     mesh: Mesh,
+    sharing: Sharing,
     tracker: Tracker,
     watched: HashSet<PlayerId>,
     watch_all: bool,
@@ -71,6 +76,7 @@ impl Game {
             invite,
             role,
             mesh: Mesh::default(),
+            sharing: Sharing::new(Identity::from_secret(&stored.identity)),
             tracker: Tracker::default(),
             watched: HashSet::new(),
             watch_all: false,
@@ -206,6 +212,47 @@ impl Game {
         }
     }
 
+    // --- Карты отряду
+
+    pub fn share_map(
+        &mut self,
+        path: &Path,
+        name: &str,
+        place: Option<MapPlace>,
+        opacity: f64,
+        now: Now,
+    ) -> Result<(), Refusal> {
+        if self.solo {
+            return Ok(());
+        }
+        let moment = self.moment(now);
+        self.sharing.share(path, name, place.map(Into::into), opacity, moment).map_err(|error| match error {
+            ShareError::TooBig => Refusal::MapTooBig,
+            ShareError::Unreadable => Refusal::MapUnreadable,
+        })
+    }
+
+    pub fn accept_map(&mut self, map: &MapHash, into: &Path, now: Now) {
+        let moment = self.moment(now);
+        self.sharing.accept(map, into, moment);
+    }
+
+    pub fn decline_map(&mut self, map: &MapHash) {
+        self.sharing.decline(map);
+    }
+
+    /// Карты идут только по Bluetooth и только после всего остального.
+    fn pump_maps(&mut self, now: Now, outcome: &mut Outcome) {
+        let neighbours = self.mesh.bluetooth_neighbours().into_iter().map(|(id, idle)| Neighbour { id, idle });
+        let neighbours: Vec<Neighbour> = neighbours.collect();
+        let moment = self.moment(now);
+        for (peer, message) in self.sharing.pump(&neighbours, self.world.keys().maps(), moment) {
+            let outputs = self.mesh.send_extra(peer, message, now.steady_ms);
+            self.apply(outputs, now, outcome);
+        }
+        outcome.changed |= self.sharing.take_changed();
+    }
+
     // --- Сервер отряда
 
     fn current_server(&self) -> Option<CurrentServer> {
@@ -321,8 +368,8 @@ impl Game {
 
     // --- Сеть
 
-    pub fn peer_seen(&mut self, peer: PlayerId, now: Now) {
-        self.mesh.peer_seen(peer, now.steady_ms);
+    pub fn peer_seen(&mut self, peer: PlayerId, rssi: Option<i8>, now: Now) {
+        self.mesh.peer_seen(peer, rssi, now.steady_ms);
     }
 
     pub fn connect_failed(&mut self, peer: PlayerId, now: Now) {
@@ -355,6 +402,7 @@ impl Game {
     pub fn pump(&mut self, now: Now, outcome: &mut Outcome) {
         let outputs = self.mesh.pump(&self.world, now.steady_ms);
         self.apply(outputs, now, outcome);
+        self.pump_maps(now, outcome);
     }
 
     pub fn tick(&mut self, store: &mut Store, now: Now, outcome: &mut Outcome) -> Result<(), StoreError> {
@@ -364,6 +412,8 @@ impl Game {
         self.tell_about_server(now);
         let outputs = self.mesh.tick(&self.world, now.steady_ms);
         self.apply(outputs, now, outcome);
+        self.pump_maps(now, outcome);
+        outcome.changed |= self.sharing.take_progress();
         self.save(store)?;
         if stamp.since(self.last_sweep) >= SWEEP_EVERY_SECS {
             self.last_sweep = stamp;
@@ -412,6 +462,7 @@ impl Game {
             my_trail_on: self.watch_me,
             players: self.world.players().into_iter().map(|player| self.show_player(player)).collect(),
             markers: self.world.markers(stamp).into_iter().map(|marker| self.show_marker(marker)).collect(),
+            offers: self.sharing.offers().map(|(offer, stage)| show_offer(offer, stage)).collect(),
         }
     }
 
@@ -481,7 +532,7 @@ impl Game {
             slot: view.slot,
             kind,
             title,
-            picture: picture.filter(|id| self.world.has_picture(*id)).map(picture_name),
+            picture: picture.filter(|id| self.world.has_picture(*id)).map(|id| hex(&id.0)),
             place: place(view.marker.point),
             author_callsign: self.world.profile_of(view.author).map(|profile| profile.callsign.clone()),
             created_at: self.unix_ms(view.marker.created),
@@ -506,6 +557,11 @@ impl Game {
                     if code_news {
                         self.follow_code(now, outcome);
                     }
+                }
+                Output::Extra { peer, message } => {
+                    let moment = self.moment(now);
+                    let key = |player| self.world.profile_of(player).map(|profile| profile.public_key);
+                    self.sharing.hear(peer, &message, self.world.keys().maps(), key, moment);
                 }
                 Output::LinksChanged => outcome.changed = true,
             }
@@ -572,6 +628,10 @@ impl Game {
         Stamp::from_secs(u32::try_from(secs).unwrap_or(u32::MAX))
     }
 
+    fn moment(&self, now: Now) -> Moment {
+        Moment { steady: now.steady_ms, stamp: self.stamp(now) }
+    }
+
     fn unix_ms(&self, stamp: Stamp) -> u64 {
         (u64::from(self.invite.starts_at) + u64::from(stamp.secs())) * 1000
     }
@@ -585,13 +645,23 @@ fn place(point: GeoPoint) -> Place {
     Place { lat: point.lat, lon: point.lon }
 }
 
-fn picture_name(id: PictureId) -> String {
-    id.0.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-pub(crate) fn parse_picture_name(name: &str) -> Option<PictureId> {
-    let bytes = (0..name.len()).step_by(2).map(|at| u8::from_str_radix(name.get(at..at + 2)?, 16).ok());
-    bytes.collect::<Option<Vec<u8>>>()?.try_into().ok().map(PictureId)
+fn show_offer(offer: &MapOffer, stage: Stage) -> OfferSnapshot {
+    let (state, progress) = match stage {
+        Stage::Offered => (OfferState::Offered, 0.0),
+        Stage::Loading(progress) => (OfferState::Loading, progress),
+        Stage::Done => (OfferState::Done, 1.0),
+        Stage::Failed(progress) => (OfferState::Failed, progress),
+    };
+    OfferSnapshot {
+        map: hex(&offer.map),
+        name: offer.name.clone(),
+        bytes: u64::from(offer.bytes),
+        author: offer.author.0,
+        place: offer.place.map(Into::into),
+        opacity: offer.opacity,
+        state,
+        progress,
+    }
 }
 
 /// Обрезает позывной до предела формата, не разрывая букву пополам.
@@ -604,6 +674,6 @@ fn trim_callsign(callsign: &str) -> String {
 }
 
 fn uuid_text(bytes: [u8; 16]) -> String {
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = hex(&bytes);
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
 }

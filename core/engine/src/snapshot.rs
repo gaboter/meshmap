@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::api::{MarkerType, VitalsType};
+use crate::api::{MapPlace, MarkerType, VitalsType};
 
 /// Всё, что нужно экрану. Время везде в миллисекундах Unix, возраст считает интерфейс.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -148,6 +148,35 @@ pub struct GameSnapshot {
     pub my_trail_on: bool,
     pub players: Vec<PlayerSnapshot>,
     pub markers: Vec<MarkerSnapshot>,
+    /// Карты, которые предлагают другие.
+    pub offers: Vec<OfferSnapshot>,
+}
+
+/// Карта, которую предлагает кто-то из отряда.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferSnapshot {
+    /// SHA-256 файла.
+    pub map: String,
+    pub name: String,
+    pub bytes: u64,
+    pub author: u32,
+    pub place: Option<MapPlace>,
+    pub opacity: f64,
+    pub state: OfferState,
+    /// От 0 до 1.
+    pub progress: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OfferState {
+    Offered,
+    Loading,
+    /// Файл целый, отпечаток сверен.
+    Done,
+    /// Автор давно недоступен или файл не записался. Согласиться можно снова.
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

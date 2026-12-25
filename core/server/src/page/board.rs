@@ -144,7 +144,7 @@ impl Board {
         let app = &self.app;
         let mut state = app.core.watch();
         let (mut own, mut phones, mut maps) = (app.changes(), app.phones.changes(), app.maps.changes());
-        let (mut offline, mut tunnel, mut update) = (app.tiles.regions().changes(), app.tunnel.changes(), app.update.changes());
+        let (mut tunnel, mut update) = (app.tunnel.changes(), app.update.changes());
         // Счётчики и «не на связи» меняются сами по себе, без событий.
         let mut ticks = interval(Duration::from_secs(1));
         loop {
@@ -153,7 +153,6 @@ impl Board {
                 _ = own.changed() => {}
                 _ = phones.changed() => {}
                 _ = maps.changed() => {}
-                _ = offline.changed() => {}
                 _ = tunnel.changed() => {}
                 _ = update.changed() => {}
                 _ = ticks.tick() => {}
@@ -201,8 +200,7 @@ impl Board {
             ("game", json(&game)),
             ("server", json(&self.server(through))),
             ("tunnel", json(&app.tunnel.view())),
-            ("maps", json(&app.maps.list(snapshot.game.as_ref().map(|game| game.id)))),
-            ("offline", json(&app.tiles.regions().view(app.settings.get().save_viewed))),
+            ("maps", json(&app.maps.list())),
             ("update", json(&app.update.phase())),
         ])
     }

@@ -31,15 +31,17 @@ public sealed interface UpdateState {
     public data object NotAllowed : UpdateState
 }
 
-/** Проверка обновления. Начинается, только когда игрок нажал кнопку. */
+/** Проверка обновления. Начинается, только когда игрок открыл справку: пока она открыта, состояние не [UpdateState.Idle]. */
 public class UpdateViewModel(private val updates: Updates) : ViewModel() {
 
     private val stateFlow = MutableStateFlow<UpdateState>(UpdateState.Idle)
     public val state: StateFlow<UpdateState> = stateFlow
     private var work: Job? = null
 
+    public val installed: String get() = updates.installed
+
     public fun check() {
-        if (stateFlow.value != UpdateState.Idle) return
+        if (stateFlow.value != UpdateState.Idle && stateFlow.value != UpdateState.NoAnswer) return
         start(UpdateState.Checking) {
             when (val checked = updates.check()) {
                 is Checked.Found -> UpdateState.Found(checked.release)
@@ -71,6 +73,13 @@ public class UpdateViewModel(private val updates: Updates) : ViewModel() {
             return
         }
         start(UpdateState.Idle) { updates.ready()?.let(UpdateState::Ready) ?: UpdateState.Idle }
+    }
+
+    /** Прерывает скачивание, но окно оставляет: начать заново можно сразу. */
+    public fun cancelDownload() {
+        val downloading = stateFlow.value as? UpdateState.Downloading ?: return
+        work?.cancel()
+        stateFlow.value = UpdateState.Found(downloading.release)
     }
 
     /** Закрывает окно и прерывает то, что идёт. */

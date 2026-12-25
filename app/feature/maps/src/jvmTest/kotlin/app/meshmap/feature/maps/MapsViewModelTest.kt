@@ -98,6 +98,10 @@ class MapsViewModelTest {
         assertEquals(placed.turn, again.turn, 1e-6)
         assertEquals(0.4f, model.opacity)
 
+        // Карту открыли и ничего не поменяли: место остаётся точь-в-точь прежним.
+        model.saveMoving()
+        assertEquals(move, myMaps.moved)
+
         model.moveBack()
         assertFalse(model.moved)
         model.saveMoving()
@@ -109,6 +113,12 @@ class MapsViewModelTest {
         val tiles = Drawing(tiles = TileFile("a.mbtiles", 1, 2, Bounds(-1.0, -1.0, 1.0, 1.0)))
         assertFalse(model.startMoving(map.copy(drawing = tiles, original = tiles)))
         assertEquals(null, model.moving)
+    }
+
+    @Test
+    fun progress_repeats_the_unit_only_when_it_differs() {
+        assertEquals("2 из 4 МБ", progressNote(0.5f, 4L shl 20))
+        assertEquals("512 КБ из 4 МБ", progressNote(0.125f, 4L shl 20))
     }
 
     @Test

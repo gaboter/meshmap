@@ -24,7 +24,8 @@ interface Radio {
 enum class RadioState { Ready, Off, Denied, Unsupported }
 
 sealed interface RadioEvent {
-    data class PeerSeen(val peer: Long) : RadioEvent
+    /** [rssi]: сила рекламы, дБм. `null`: телефон её не измерил. */
+    data class PeerSeen(val peer: Long, val rssi: Int?) : RadioEvent
     data class ConnectFailed(val peer: Long) : RadioEvent
     data class LinkUp(val link: Int, val outgoing: Boolean, val mtu: Int) : RadioEvent
     data class LinkDown(val link: Int) : RadioEvent

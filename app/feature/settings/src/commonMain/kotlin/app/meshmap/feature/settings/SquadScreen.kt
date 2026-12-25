@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.meshmap.design.ArrowIcon
+import app.meshmap.design.color
 import app.meshmap.design.Caption
 import app.meshmap.design.ColorPicker
 import app.meshmap.design.ColorSheet
@@ -93,7 +94,7 @@ public fun SquadScreen(
 @Composable
 private fun ColorRow(color: UnitColor, onClick: () -> Unit) {
     ListRow("Мой цвет", onClick = onClick, trailing = {
-        ArrowIcon(color)
+        ArrowIcon(color.color, size = Size.iconMain)
         Icon(Glyph.Forward)
     })
 }

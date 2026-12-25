@@ -6,6 +6,7 @@ use std::sync::Mutex;
 
 use meshmap_crypto::random_bytes;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
 use super::archive::{self, Archive};
@@ -18,7 +19,7 @@ use crate::tiles::Area;
 
 const CARD: &str = "map.json";
 const THUMBNAIL: &str = "thumbnail.png";
-/// Карта, пересобранная для отряда: подвинутая или сделанная из картинки.
+/// Картинка, упакованная для телефонов вместе со своим местом.
 const PACKED: &str = "packed.kmz";
 const MAX_NAME: usize = 120;
 /// Картинки читаются в память целиком.
@@ -61,6 +62,11 @@ impl Kind {
         }
     }
 
+    /// Картинку телефон получает упакованной, остальное как есть.
+    fn for_phone(self) -> &'static str {
+        if self == Self::Picture { PACKED } else { self.source() }
+    }
+
     fn extension(self) -> &'static str {
         match self {
             Self::Kmz | Self::Picture => "kmz",
@@ -82,27 +88,28 @@ struct Card {
     shown: bool,
     opacity: f32,
     shift: Move,
-    sent: Option<Sent>,
+    /// `None`: телефон такое не открывает, или карту добавила прежняя версия и файл ещё не посчитан.
+    phone_file: Option<PhoneFile>,
     drawing: Drawing,
 }
 
-/// Карта, которую может скачать отряд одной игры. Другому отряду она не видна.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Sent {
-    game: i64,
-    /// Новый при каждой отправке: по нему телефон понимает, что карту уже брал.
-    id: String,
-    file: String,
+/// Файл, который скачивают телефоны. От сдвига и прозрачности он не меняется.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PhoneFile {
+    /// SHA-256: по нему телефон узнаёт, что такая карта у него уже есть.
+    sha256: String,
     bytes: u64,
-    shift: Move,
 }
 
 /// Строка списка для телефонов.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SentFile {
+pub struct SharedMap {
     pub id: String,
     pub name: String,
     pub bytes: u64,
+    /// `None`: лежит как в файле.
+    pub place: Option<Move>,
+    pub opacity: f32,
 }
 
 /// Карта в списке на странице. Содержимое страница берёт отдельно: оно бывает большим.
@@ -118,10 +125,6 @@ pub struct MapView {
     opacity: f32,
     shift: Move,
     can_move: bool,
-    can_send: bool,
-    sent: bool,
-    /// После отправки карту подвинули, у отряда она на прежнем месте.
-    sent_outdated: bool,
     bounds: Option<Area>,
     tiles: Option<TileFile>,
 }
@@ -165,9 +168,8 @@ impl Maps {
         self.changes.subscribe()
     }
 
-    /// `game`: открытая игра, от неё зависит, отправлена ли карта.
-    pub fn list(&self, game: Option<i64>) -> Vec<MapView> {
-        self.cards.lock().unwrap().iter().map(|card| view(card, game)).collect()
+    pub fn list(&self) -> Vec<MapView> {
+        self.cards.lock().unwrap().iter().map(view).collect()
     }
 
     /// Сюда страница складывает файл, пока он загружается.
@@ -220,44 +222,43 @@ impl Maps {
         self.change(id, |card| if shift.is_sane() && card.drawing.can_move() { card.shift = shift });
     }
 
-    /// Готовит карту для телефонов. Подвинутую и картинку собирает заново, остальные отдаёт как есть.
-    pub fn send(&self, id: &str, game: i64) -> Result<()> {
-        let Some(card) = self.card(id) else { return Ok(()) };
-        if card.kind == Kind::Pmtiles {
-            return Err(NotAMap::new("Телефон не умеет открывать PMTiles."));
-        }
-        let folder = self.folder.join(id);
-        let file = if card.kind == Kind::Picture || card.shift != Move::NONE { PACKED } else { card.kind.source() };
-        if file == PACKED {
-            let drawing = card.drawing.moved(&card.shift);
-            let read = |image: &GroundImage| Ok((image.file.clone(), fs::read(folder.join(&image.file))?));
-            let pictures = drawing.images.iter().map(read).collect::<std::io::Result<HashMap<_, _>>>()?;
-            write_whole(&folder.join(PACKED), &archive::pack(&kml::write(&card.name, &drawing), &pictures)?)?;
-        }
-        let bytes = fs::metadata(folder.join(file))?.len();
-        let sent = Sent { game, id: new_id(), file: file.into(), bytes, shift: card.shift };
-        journal::info(Part::Maps, "map_sent", "Карта доступна отряду", &[("bytes", &bytes)]);
-        self.change(id, |card| card.sent = Some(sent));
-        Ok(())
-    }
-
-    pub fn stop_sending(&self, id: &str) {
-        self.change(id, |card| card.sent = None);
-    }
-
-    pub fn sent_files(&self, game: i64) -> Vec<SentFile> {
-        let file = |card: &Card| {
-            let sent = card.sent_to(Some(game))?;
-            let extension = if sent.file == PACKED { "kmz" } else { card.kind.extension() };
-            Some(SentFile { id: sent.id.clone(), name: format!("{}.{extension}", card.name), bytes: sent.bytes })
+    /// Считает файлы для телефонов у карт, которые добавила прежняя версия. На больших это небыстро.
+    pub fn finish_old(&self) {
+        let old: Vec<Card> = {
+            let cards = self.cards.lock().unwrap();
+            cards.iter().filter(|card| card.phone_file.is_none() && card.kind != Kind::Pmtiles).cloned().collect()
         };
-        self.cards.lock().unwrap().iter().filter_map(file).collect()
+        for card in old {
+            match make_phone_file(&self.folder.join(&card.id), card.kind, &card.name, &card.drawing) {
+                Ok(file) => self.change(&card.id, |card| card.phone_file = file),
+                Err(error) => journal::warn(Part::Maps, "map_not_shared", "Файл для телефонов не подготовился", &[("why", &error.0)]),
+            }
+        }
     }
 
-    pub fn sent_file(&self, id: &str, game: i64) -> Option<PathBuf> {
+    /// Карты, включённые на сервере: их видит и отряд.
+    pub fn shared(&self) -> Vec<SharedMap> {
         let cards = self.cards.lock().unwrap();
-        let (card, sent) = cards.iter().find_map(|card| Some((card, card.sent_to(Some(game)).filter(|sent| sent.id == id)?)))?;
-        Some(self.folder.join(&card.id).join(&sent.file))
+        let mut shared = Vec::<SharedMap>::new();
+        for card in cards.iter().filter(|card| card.shown) {
+            // Один и тот же файл могли добавить дважды, а телефону он нужен один раз.
+            let Some(file) = card.phone_file.as_ref().filter(|file| shared.iter().all(|map| map.id != file.sha256)) else { continue };
+            shared.push(SharedMap {
+                id: file.sha256.clone(),
+                name: format!("{}.{}", card.name, card.kind.extension()),
+                bytes: file.bytes,
+                place: card.drawing.place_for_phone(&card.shift),
+                opacity: card.opacity,
+            });
+        }
+        shared
+    }
+
+    /// Файл карты из [`Self::shared`] по его отпечатку.
+    pub fn shared_file(&self, sha256: &str) -> Option<PathBuf> {
+        let cards = self.cards.lock().unwrap();
+        let card = cards.iter().find(|card| card.shown && card.phone_file.as_ref().is_some_and(|file| file.sha256 == sha256))?;
+        Some(self.folder.join(&card.id).join(card.kind.for_phone()))
     }
 
     pub fn drawing(&self, id: &str) -> Option<Drawing> {
@@ -301,14 +302,7 @@ impl Maps {
     }
 }
 
-impl Card {
-    fn sent_to(&self, game: Option<i64>) -> Option<&Sent> {
-        self.sent.as_ref().filter(|sent| Some(sent.game) == game)
-    }
-}
-
-fn view(card: &Card, game: Option<i64>) -> MapView {
-    let sent = card.sent_to(game);
+fn view(card: &Card) -> MapView {
     MapView {
         id: card.id.clone(),
         name: card.name.clone(),
@@ -319,9 +313,6 @@ fn view(card: &Card, game: Option<i64>) -> MapView {
         opacity: card.opacity,
         shift: card.shift,
         can_move: card.drawing.can_move(),
-        can_send: card.kind != Kind::Pmtiles,
-        sent: sent.is_some(),
-        sent_outdated: sent.is_some_and(|sent| sent.shift != card.shift),
         bounds: card.drawing.bounds(),
         tiles: card.drawing.tiles.clone(),
     }
@@ -364,10 +355,27 @@ fn build(folder: &Path, draft: &Path, name: &str, spot: Option<Spot>, id: &str) 
         name = "Карта".into();
     }
     let bytes = fs::metadata(&source)?.len();
+    let phone_file = make_phone_file(folder, kind, &name, &drawing)?;
     let card =
-        Card { id: id.into(), name, kind, added_at: unix_ms(), bytes, shown: true, opacity: 1.0, shift: Move::NONE, sent: None, drawing };
+        Card { id: id.into(), name, kind, added_at: unix_ms(), bytes, shown: true, opacity: 1.0, shift: Move::NONE, phone_file, drawing };
     save(folder, &card)?;
     Ok(card)
+}
+
+/// Готовит то, что скачают телефоны, и считает отпечаток. `None`: такое телефон не открывает.
+fn make_phone_file(folder: &Path, kind: Kind, name: &str, drawing: &Drawing) -> Result<Option<PhoneFile>> {
+    if kind == Kind::Pmtiles {
+        return Ok(None);
+    }
+    let path = folder.join(kind.for_phone());
+    if kind == Kind::Picture {
+        let read = |image: &GroundImage| Ok((image.file.clone(), fs::read(folder.join(&image.file))?));
+        let pictures = drawing.images.iter().map(read).collect::<std::io::Result<HashMap<_, _>>>()?;
+        write_whole(&path, &archive::pack(&kml::write(name, drawing), &pictures)?)?;
+    }
+    let mut sum = Sha256::new();
+    let bytes = std::io::copy(&mut fs::File::open(&path)?, &mut sum)?;
+    Ok(Some(PhoneFile { sha256: sum.finalize().iter().map(|byte| format!("{byte:02x}")).collect(), bytes }))
 }
 
 /// Достаёт картинки и называет их по-своему: имена из чужого файла в пути не попадают.
@@ -464,35 +472,83 @@ mod tests {
         let maps = Maps::open(folder.0.join("maps")).unwrap();
         let kml = r#"<kml><Document><GroundOverlay><Icon><href>../../evil.png</href></Icon><LatLonBox><north>60.8</north><south>60.7</south><east>28.9</east><west>28.7</west></LatLonBox></GroundOverlay></Document></kml>"#;
         let id = add(&maps, "../../Полигон.kmz", &kmz(&[("doc.kml", kml.as_bytes()), ("../../evil.png", &png(4, 4))])).unwrap();
-        assert_eq!(maps.list(None)[0].name, "Полигон");
+        assert_eq!(maps.list()[0].name, "Полигон");
         assert_eq!(maps.image(&id, 0).unwrap(), folder.0.join("maps").join(&id).join("image-0.png"));
         assert!(!folder.0.join("evil.png").exists() && !folder.0.join("../evil.png").exists());
     }
 
+    /// Отпечаток того, что телефон на самом деле скачает.
+    fn sha256(maps: &Maps, id: &str) -> String {
+        let file = fs::read(maps.shared_file(id).unwrap()).unwrap();
+        Sha256::digest(file).iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    const PINS: &[u8] = b"<kml><Placemark><Point><coordinates>28.7,60.7</coordinates></Point></Placemark></kml>";
+
     #[test]
-    fn picture_becomes_a_map_the_phone_can_read() {
+    fn picture_is_packed_for_phones_once() {
         let folder = Folder::new("picture");
         let maps = Maps::open(folder.0.clone()).unwrap();
         let id = add(&maps, "план.png", &png(40, 20)).unwrap();
-        maps.shift(&id, Move { turn: 90.0, ..Move::NONE });
-        maps.send(&id, 1).unwrap();
-
-        let sent = maps.sent_files(1);
-        assert_eq!(sent[0].name, "план.kmz");
-        let mut archive = Archive::open(&maps.sent_file(&sent[0].id, 1).unwrap()).unwrap();
+        let first = maps.shared().remove(0);
+        assert_eq!((first.name.as_str(), first.place, first.opacity), ("план.kmz", None, 1.0));
+        assert_eq!((sha256(&maps, &first.id), first.id.len()), (first.id.clone(), 64));
+        let packed = maps.shared_file(&first.id).unwrap();
+        assert_eq!(fs::metadata(&packed).unwrap().len(), first.bytes);
+        let mut archive = Archive::open(&packed).unwrap();
         let drawing = kml::read(&archive.main_kml().unwrap()).unwrap().drawing;
         assert!(archive.picture(&drawing.images[0].file).unwrap().is_some());
-        // Повёрнутая на четверть картинка 2:1 стала выше, чем шире.
-        let area = drawing.bounds().unwrap();
-        assert!((area.north - area.south) > (area.east - area.west) * area.north.to_radians().cos());
 
-        // Следующему отряду чужая карта не достаётся.
-        assert!(maps.sent_files(2).is_empty() && maps.sent_file(&sent[0].id, 2).is_none());
+        // Подвинули и сделали прозрачнее: файл тот же, поменялись только место и прозрачность.
+        maps.shift(&id, Move { turn: 90.0, ..Move::NONE });
+        maps.set_opacity(&id, 0.4);
+        let moved = maps.shared().remove(0);
+        assert_eq!((&moved.id, moved.bytes, moved.opacity), (&first.id, first.bytes, 0.4));
+        assert_eq!(moved.place.unwrap().turn, 90.0);
+        assert_eq!(sha256(&maps, &first.id), first.id);
 
-        // Список переживает перезапуск, а удалённая карта исчезает вместе с папкой.
-        assert_eq!(Maps::open(folder.0.clone()).unwrap().list(Some(1)), maps.list(Some(1)));
+        // Всё это переживает перезапуск, а удалённая карта исчезает вместе с папкой.
+        let again = Maps::open(folder.0.clone()).unwrap();
+        assert_eq!((again.list(), again.shared()), (maps.list(), maps.shared()));
         maps.delete(&id);
-        assert!(!folder.0.join(&id).exists() && maps.sent_files(1).is_empty());
+        assert!(!folder.0.join(&id).exists() && maps.shared().is_empty());
+    }
+
+    #[test]
+    fn squad_sees_only_what_is_shown_and_gets_the_same_file() {
+        let folder = Folder::new("shared");
+        let maps = Maps::open(folder.0.clone()).unwrap();
+        let id = add(&maps, "точки.kml", PINS).unwrap();
+        add(&maps, "копия.kml", PINS).unwrap();
+        let shared = maps.shared();
+        assert_eq!(shared.iter().map(|map| map.name.as_str()).collect::<Vec<_>>(), ["копия.kml"]);
+        assert_eq!(fs::read(maps.shared_file(&shared[0].id).unwrap()).unwrap(), PINS);
+
+        maps.list().iter().for_each(|map| maps.show(&map.id, false));
+        assert!(maps.shared().is_empty() && maps.shared_file(&shared[0].id).is_none());
+        maps.show(&id, true);
+        assert_eq!(maps.shared()[0].name, "точки.kml");
+    }
+
+    #[test]
+    fn maps_of_the_previous_version_are_finished_later() {
+        let folder = Folder::new("old");
+        let maps = Maps::open(folder.0.clone()).unwrap();
+        for (name, bytes) in [("точки.kml", PINS), ("план.png", &png(40, 20))] {
+            let card = folder.0.join(add(&maps, name, bytes).unwrap()).join(CARD);
+            let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&card).unwrap()).unwrap();
+            old.as_object_mut().unwrap().remove("phoneFile");
+            old["sent"] = serde_json::json!({ "game": 1, "id": "00", "file": "packed.kmz", "bytes": 1, "shift": Move::NONE });
+            fs::write(card, serde_json::to_vec(&old).unwrap()).unwrap();
+        }
+
+        let maps = Maps::open(folder.0.clone()).unwrap();
+        assert_eq!((maps.list().len(), maps.shared().len()), (2, 0));
+        maps.finish_old();
+        let shared = maps.shared();
+        assert_eq!(shared.len(), 2);
+        assert!(shared.iter().all(|map| sha256(&maps, &map.id) == map.id));
+        assert_eq!(Maps::open(folder.0.clone()).unwrap().shared(), shared);
     }
 
     #[test]

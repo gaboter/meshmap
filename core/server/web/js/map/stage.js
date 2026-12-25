@@ -5,7 +5,6 @@ import { playback } from '../history/playback.js'
 import { moveThumb } from '../history/scale.js'
 import { Drawings } from '../maps/drawings.js'
 import { Placing } from '../maps/placing.js'
-import { Frame } from './frame.js'
 import { LiveTrails, liveMarkers, liveUnits } from './live.js'
 import { Scene } from './scene.js'
 import { Tracks } from './tracks.js'
@@ -70,23 +69,21 @@ class Stage {
 
   syncTool() {
     const { view } = this
-    const wanted = state.link === 'on' && state.game ? (state.page === 'place' ? `place${state.map}` : state.tab === 'offline' ? 'frame' : null) : null
+    const wanted = state.link === 'on' && state.game && state.page === 'place' ? state.map : null
     if (wanted === this.wanted) return
     this.wanted = wanted
     view.setTool(null)
-    if (wanted === 'frame') view.setTool(new Frame(view, area => this.onArea(area)))
-    else if (wanted) this.startPlacing(wanted)
+    if (wanted) this.startPlacing(wanted)
   }
 
-  async startPlacing(wanted) {
-    const map = state.maps.find(({ id }) => id === state.map)
-    const content = map && await this.drawings.contentOf(map.id)
-    if (content && this.wanted === wanted) this.view.setTool(new Placing(this.view, map, content, move => this.onPlace(map.id, { shift: move })))
+  async startPlacing(id) {
+    const map = state.maps.find(map => map.id === id)
+    const content = map && await this.drawings.contentOf(id)
+    if (content && this.wanted === id) this.view.setTool(new Placing(this.view, map, content, move => this.onPlace(id, { shift: move })))
     change({})
   }
 
-  /** Экраны ставят сюда, что делать с новой рамкой и новым положением карты. */
-  onArea = () => {}
+  /** Экран ставит сюда, что делать с новым положением карты. */
   onPlace = () => {}
 
   /** Когда человек ещё не выбрал место на карте, показываем отряд. */

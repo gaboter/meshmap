@@ -1,20 +1,16 @@
 package app.meshmap.feature.game
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -35,6 +31,7 @@ import app.meshmap.design.control
 import app.meshmap.design.distanceTo
 import app.meshmap.design.formatAge
 import app.meshmap.design.formatDistance
+import app.meshmap.design.formatDuration
 import app.meshmap.design.isLandscape
 import app.meshmap.design.title
 import app.meshmap.engine.Game
@@ -133,7 +130,7 @@ internal fun MarkerSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
             MarkerIcon(marker, picture, 44.dp)
             Column(Modifier.weight(1f)) {
-                Label(marker.name, style = MeshmapTheme.type.title)
+                Label(marker.name, style = MeshmapTheme.type.title, maxLines = 2)
                 if (from != null) {
                     Label(formatDistance(from.distanceTo(marker.place)), style = MeshmapTheme.type.caption, color = colors.textSecondary)
                 }
@@ -143,9 +140,8 @@ internal fun MarkerSheet(
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.s), Arrangement.spacedBy(Space.m)) {
             Label(if (mine) "Вы" else marker.authorCallsign ?: "Без позывного", Modifier.weight(1f), MeshmapTheme.type.strong)
-            Label(formatAge(now - marker.createdAt), color = colors.textSecondary)
+            Label("Исчезнет через ${formatDuration((marker.expiresAt - now).coerceAtLeast(0))}", color = colors.textSecondary)
         }
-        TimeLeft(marker, now)
         Row(Modifier.fillMaxWidth().padding(top = Space.l), Arrangement.spacedBy(Space.s)) {
             PROLONG_MINUTES.forEach { minutes ->
                 Box(
@@ -154,18 +150,6 @@ internal fun MarkerSheet(
                 ) { Label("+${lifetimeTitle(minutes)}", style = MeshmapTheme.type.button, align = TextAlign.Center) }
             }
         }
-    }
-}
-
-/** Убывающая полоска: сколько осталось от последнего продления. */
-@Composable
-private fun TimeLeft(marker: Marker, now: Long) {
-    val colors = MeshmapTheme.colors
-    val shape = RoundedCornerShape(2.dp)
-    val total = (marker.expiresAt - marker.prolongedAt).coerceAtLeast(1)
-    val left = ((marker.expiresAt - now).toFloat() / total).coerceIn(0f, 1f)
-    Box(Modifier.padding(top = Space.m).fillMaxWidth().height(8.dp).clip(shape).background(colors.pressed)) {
-        Box(Modifier.fillMaxWidth(left).fillMaxHeight().clip(shape).background(colors.active))
     }
 }
 
@@ -178,7 +162,7 @@ internal fun ChooseSheet(state: GameState, game: Game, targets: List<MapTarget>,
             targets.forEach { target ->
                 when (target) {
                     is MapTarget.Unit -> game.players.find { it.id == target.id }?.let { player ->
-                        SquadRow(player, player.distanceFrom(from), game.captain == player.id, isMe = false, onClick = { onPick(target) })
+                        SquadRow(player, player.distanceFrom(from), game.captain == player.id, onClick = { onPick(target) })
                     }
                     is MapTarget.Group -> Unit
                     is MapTarget.Marker -> game.markers.find { it.id == target.id }?.let { marker ->

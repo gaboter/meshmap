@@ -94,7 +94,6 @@ pub fn router(app: Arc<App>, port: u16, key: PageKey) -> Router {
         .route("/api/tunnel/{wish}", post(requests::tunnel))
         .route("/api/update/{wish}", post(requests::update))
         .route("/api/game", post(requests::game))
-        .route("/api/offline/{wish}", post(requests::offline))
         .route("/api/history/days", get(history::days))
         .route("/api/history/points", get(history::points))
         .route("/tiles/{layer}/{zoom}/{x}/{y}", get(tile))
@@ -115,7 +114,7 @@ async fn tile(State(page): State<Page>, Path((layer, zoom, x, y)): Path<(Layer, 
     if !tile.exists() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match page.app.tiles.show(tile, page.app.settings.get().save_viewed).await {
+    match page.app.tiles.show(tile).await {
         Shown::Tile(data) if layer == Layer::Satellite => ([(header::CACHE_CONTROL, "private, max-age=86400")], data).into_response(),
         Shown::Tile(data) => {
             let headers = [

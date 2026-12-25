@@ -114,8 +114,20 @@ async fn receive_log(
     }
 }
 
-async fn send_file(State(shared): State<Shared>, Extension(ConnectInfo(from)): Who, Path(id): Path<String>) -> Response {
-    let (Some(seal), Some(path)) = (shared.app.files_seal(), shared.app.sent_file(&id)) else {
+/// С какой части продолжить оборванную загрузку.
+#[derive(Deserialize)]
+struct Resume {
+    #[serde(default)]
+    from: u32,
+}
+
+async fn send_file(
+    State(shared): State<Shared>,
+    Extension(ConnectInfo(from)): Who,
+    Path(id): Path<String>,
+    Query(resume): Query<Resume>,
+) -> Response {
+    let (Some(seal), Some(path)) = (shared.app.files_seal(), shared.app.maps.shared_file(&id)) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let Ok(place) = shared.downloads.try_acquire_owned() else {
@@ -123,5 +135,5 @@ async fn send_file(State(shared): State<Shared>, Extension(ConnectInfo(from)): W
     };
     let app = shared.app;
     let by_link = app.came_by_link(from.ip());
-    files::send(path, seal, place, move |bytes| app.phones.count(bytes, false, by_link)).await
+    files::send(path, resume.from, seal, place, move |bytes| app.phones.count(bytes, false, by_link)).await
 }

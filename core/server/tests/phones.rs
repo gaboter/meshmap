@@ -11,7 +11,8 @@ use meshmap_crypto::Code;
 use meshmap_engine::{Event, VitalsType};
 use meshmap_server::seal::Seal;
 use reqwest::{Client, StatusCode};
-use support::phone::{exchange, pair, Phone};
+use sha2::{Digest, Sha256};
+use support::phone::{exchange, open_file, pair, Phone};
 use support::{until, Server};
 
 const MOMENT: Duration = Duration::from_millis(400);
@@ -96,46 +97,83 @@ async fn phone_hands_its_squad_over() {
     assert!(server.phone("Ворон").await.letters.contains_key("status"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn map_reaches_the_phone_in_parts() {
-    let server = Server::with_squad().await;
-    let mut phone = server.phone("Док").await;
-    assert_eq!(phone.letters["files"]["files"], serde_json::json!([]));
-
-    // Три мегабайта точек: файл займёт несколько частей.
-    let pins = "<Placemark><name>Точка с длинным названием для веса</name><Point><coordinates>30.2,61.5</coordinates></Point></Placemark>".repeat(24_000);
-    let kml = format!("<kml><Document>{pins}</Document></kml>");
-    assert!(kml.len() > 2 * 1024 * 1024);
+/// Кладёт на сервер карту KML, которая весит чуть больше `megabytes`.
+fn add_map(server: &Server, name: &str, megabytes: usize) -> (String, Vec<u8>) {
+    let weight = " ".repeat(megabytes * 1024 * 1024);
+    let kml = format!("<kml><Placemark><Point><coordinates>30.2,61.5</coordinates></Point></Placemark>{weight}</kml>").into_bytes();
     let draft = server.app.maps.draft();
     std::fs::write(&draft, &kml).unwrap();
-    let id = server.app.maps.add(&draft, "Полигон.kml", None).unwrap();
-    server.app.send_map(&id).unwrap();
-    phone.talk(WHILE).await;
-
-    let file = phone.letters["files"]["files"][0].clone();
-    assert_eq!((file["name"].as_str(), file["bytes"].as_u64()), (Some("Полигон.kml"), Some(kml.len() as u64)));
-    let address = format!("{}/files/{}", server.address(), file["id"].as_str().unwrap());
-    let sealed = Client::new().get(address).send().await.unwrap().bytes().await.unwrap();
-    assert_eq!(open_file(&phone.seal(), &sealed).as_deref(), Some(kml.as_bytes()));
-    assert_eq!(open_file(&Seal::new(&[1; 32]), &sealed), None);
-
-    let stranger = Client::new().get(format!("{}/files/..%2F..%2Fsettings.json", server.address())).send().await.unwrap();
-    assert_eq!(stranger.status(), StatusCode::NOT_FOUND);
+    (server.app.maps.add(&draft, name, None).unwrap(), kml)
 }
 
-/// Собирает файл так, как это делает телефон.
-fn open_file(seal: &Seal, mut sealed: &[u8]) -> Option<Vec<u8>> {
-    let mut plain = Vec::new();
-    for number in 0.. {
-        let length = u32::from_be_bytes(sealed.get(..4)?.try_into().unwrap()) as usize;
-        let (part, rest) = sealed[4..].split_at_checked(length)?;
-        plain.extend(seal.open_part(number, rest.is_empty(), part)?);
-        if rest.is_empty() {
-            break;
-        }
-        sealed = rest;
+#[tokio::test(flavor = "multi_thread")]
+async fn shown_map_reaches_the_phone_in_parts() {
+    let server = Server::with_squad().await;
+    let mut phone = server.phone("Док").await;
+    assert!(phone.letters.contains_key("maps") && phone.maps().is_empty());
+
+    let (_, kml) = add_map(&server, "Полигон.kml", 2);
+    phone.talk(WHILE).await;
+    let map = phone.maps()[0].clone();
+    let id = map["id"].as_str().unwrap();
+    assert_eq!(id, Sha256::digest(&kml).iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    assert_eq!(map, serde_json::json!({ "id": id, "name": "Полигон.kml", "bytes": kml.len(), "place": null, "opacity": 1.0 }));
+
+    assert_eq!(phone.download(id, 0).await.unwrap(), kml);
+    // Оборвалось после первой части: продолжаем со второй, номера прежние.
+    assert_eq!(phone.download(id, 1).await.unwrap(), kml[1024 * 1024..]);
+    assert_eq!(phone.download(id, 2).await.unwrap(), kml[2 * 1024 * 1024..]);
+    assert_eq!(phone.ask_file(id, 3).await.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    let sealed = phone.ask_file(id, 0).await.bytes().await.unwrap();
+    assert_eq!(open_file(&Seal::new(&[1; 32]), &sealed, 0), None);
+    assert_eq!(phone.ask_file("..%2F..%2Fsettings.json", 0).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_map_does_not_flood_the_squad() {
+    let server = Server::with_squad().await;
+    let (id, _) = add_map(&server, "Полигон.kml", 0);
+    let mut phone = server.phone("Док").await;
+    phone.talk(WHILE).await;
+    let before = phone.maps()[0].clone();
+    let count = phone.letters_read;
+
+    for step in 1..=20 {
+        server.app.maps.shift(&id, serde_json::from_value(serde_json::json!({ "scale": 1.0, "turn": f64::from(step), "dx": 0.0, "dy": 0.0 })).unwrap());
+        phone.talk(Duration::from_millis(100)).await;
     }
-    Some(plain)
+    assert_eq!(phone.letters_read, count, "пока карту двигают, писем нет");
+    phone.talk(WHILE).await;
+    assert_eq!(phone.letters_read, count + 1);
+    let after = phone.maps()[0].clone();
+    assert_eq!((&after["id"], &after["place"]["turn"]), (&before["id"], &20.0.into()));
+
+    server.app.maps.show(&id, false);
+    phone.talk(WHILE).await;
+    assert!(phone.maps().is_empty());
+    assert_eq!(phone.ask_file(before["id"].as_str().unwrap(), 0).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_four_phones_download_at_once() {
+    let server = Server::with_squad().await;
+    add_map(&server, "Полигон.kml", 32);
+    let mut phone = server.phone("Док").await;
+    phone.talk(WHILE).await;
+    let id = phone.maps()[0]["id"].as_str().unwrap().to_owned();
+
+    // Ответы не дочитываем: загрузки стоят и держат свои места.
+    let mut running = Vec::new();
+    for _ in 0..4 {
+        running.push(phone.ask_file(&id, 0).await);
+        assert_eq!(running.last().unwrap().status(), StatusCode::OK);
+    }
+    let refused = phone.ask_file(&id, 0).await;
+    assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(refused.headers().contains_key("retry-after"));
+    running.clear();
+    tokio::time::sleep(MOMENT).await;
+    assert_eq!(phone.ask_file(&id, 0).await.status(), StatusCode::OK);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -24,6 +24,7 @@ import app.meshmap.feature.markers.MarkersScreen
 import app.meshmap.feature.markers.NewMarkerScreen
 import app.meshmap.feature.markers.OpenedKitScreen
 import app.meshmap.feature.markers.ShareMarkersScreen
+import app.meshmap.feature.settings.HelpDialog
 import app.meshmap.feature.settings.InterfaceScreen
 import app.meshmap.feature.settings.PlayersScreen
 import app.meshmap.feature.settings.Section
@@ -32,7 +33,6 @@ import app.meshmap.feature.settings.SettingsFrame
 import app.meshmap.feature.settings.SettingsScreen
 import app.meshmap.feature.settings.SquadCodeScreen
 import app.meshmap.feature.settings.SquadScreen
-import app.meshmap.feature.settings.UpdateDialog
 import app.meshmap.feature.settings.UpdateState
 import app.meshmap.files.loadPicture
 import app.meshmap.markers.MarkerKit
@@ -76,15 +76,23 @@ private fun settingsShots(landscape: Boolean): List<Shot> {
     val leave = if (landscape) Offset(200f, 345f) else Offset(200f, 462f)
     val player = if (landscape) Offset(420f, 130f) else Offset(160f, 270f)
     return listOf(
-        Shot("settings") { SettingsScreen(notes, false, nothing, {}, nothing, nothing, nothing) },
-        Shot("settings-checking") { SettingsScreen(notes, true, nothing, {}, nothing, nothing, nothing) },
-        update("update-found", UpdateState.Found(newVersion)),
-        update("update-loading", UpdateState.Downloading(newVersion, 0.4f)),
-        update("update-failed", UpdateState.Failed(newVersion, broken = false)),
-        update("update-broken", UpdateState.Failed(newVersion, broken = true)),
-        update("update-not-allowed", UpdateState.NotAllowed),
-        Shot("settings-large", scale = 130) { SettingsFrame(Section.Squad, longNotes, false, {}, {}, nothing, nothing, nothing) { SettingsScreen(longNotes, false, nothing, {}, nothing, nothing, nothing) } },
-        Shot("settings-solo") { SettingsScreen(notes.copy(squad = null), false, nothing, {}, nothing, nothing, nothing) },
+        Shot("settings") { SettingsScreen(notes, nothing, {}, nothing, nothing, nothing) },
+        help("help-checking", UpdateState.Checking),
+        help("help-latest", UpdateState.Latest),
+        help("help-no-answer", UpdateState.NoAnswer),
+        help("help-found", UpdateState.Found(newVersion)),
+        help("help-found-large", UpdateState.Found(newVersion), scale = 130),
+        help("help-loading", UpdateState.Downloading(newVersion, 0.4f)),
+        help("help-loading-large", UpdateState.Downloading(newVersion, 0.4f), scale = 130),
+        help("help-failed", UpdateState.Failed(newVersion, broken = false)),
+        help("help-broken", UpdateState.Failed(newVersion, broken = true)),
+        help("help-not-allowed", UpdateState.NotAllowed),
+        Shot("settings-ask", tap = if (landscape) null else Offset(200f, 800f)) { SettingsScreen(notes, nothing, {}, nothing, nothing, nothing) },
+        Shot("settings-end", scale = if (landscape) 100 else 130, scroll = Offset(140f, 250f)) {
+            SettingsFrame(Section.Maps, notes, nothing, {}, nothing, nothing, nothing) { SettingsScreen(notes, nothing, {}, nothing, nothing, nothing) }
+        },
+        Shot("settings-large", scale = 130) { SettingsFrame(Section.Squad, longNotes, {}, {}, nothing, nothing, nothing) { SettingsScreen(longNotes, nothing, {}, nothing, nothing, nothing) } },
+        Shot("settings-solo") { SettingsScreen(notes.copy(squad = null), nothing, {}, nothing, nothing, nothing) },
         framed("interface", Section.Interface, tap = Offset(320f, 14f)) { InterfaceScreen(UserSettings(scale = 120), {}, nothing, nothing) },
         Shot("squad") { Squad(led) },
         Shot("squad-long", scale = 130) { Squad(followed) },
@@ -100,12 +108,12 @@ private fun settingsShots(landscape: Boolean): List<Shot> {
     )
 }
 
-/** Окно об обновлении поверх настроек. */
-private fun update(name: String, state: UpdateState) = Shot(name) {
-    SettingsFrame(Section.Interface, notes, false, nothing, {}, nothing, nothing, nothing) {
-        SettingsScreen(notes, false, nothing, {}, nothing, nothing, nothing)
+/** Справка поверх настроек. */
+private fun help(name: String, state: UpdateState, scale: Int = 100) = Shot(name, scale = scale) {
+    SettingsFrame(Section.Interface, notes, nothing, {}, nothing, nothing, nothing) {
+        SettingsScreen(notes, nothing, {}, nothing, nothing, nothing)
     }
-    UpdateDialog(state, {}, nothing, nothing)
+    HelpDialog("0.2.0", state, nothing, {}, nothing, nothing, nothing)
 }
 
 private fun markerShots(landscape: Boolean): List<Shot> {
@@ -134,7 +142,7 @@ private fun markerShots(landscape: Boolean): List<Shot> {
 }
 
 private fun framed(name: String, section: Section, tap: Offset? = null, content: @Composable () -> Unit) =
-    Shot(name, tap) { SettingsFrame(section, notes, false, {}, {}, nothing, nothing, nothing, content) }
+    Shot(name, tap) { SettingsFrame(section, notes, {}, {}, nothing, nothing, nothing, content) }
 
 @Composable
 private fun Squad(game: Game) {
@@ -145,7 +153,7 @@ private fun Squad(game: Game) {
 @Composable
 private fun Markers(start: MarkerKit) {
     var kit by remember { mutableStateOf(start) }
-    SettingsFrame(Section.Markers, notes, false, {}, {}, nothing, nothing, nothing) {
+    SettingsFrame(Section.Markers, notes, {}, {}, nothing, nothing, nothing) {
         MarkersScreen(kit, pictures, { kit = it }, nothing, nothing, nothing, nothing)
     }
 }

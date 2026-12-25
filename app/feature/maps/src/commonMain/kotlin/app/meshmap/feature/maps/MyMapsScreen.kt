@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.meshmap.atlas.Adding
 import app.meshmap.atlas.AddingFailure
 import app.meshmap.atlas.MyMap
+import app.meshmap.atlas.Sharing
 import app.meshmap.design.Card
 import app.meshmap.design.Dialog
 import app.meshmap.design.Empty
@@ -38,11 +40,23 @@ import app.meshmap.files.rememberFileSharer
 import app.meshmap.map.MapRow
 import app.meshmap.map.MapThumbnail
 
-/** [onOpen]: карта уже выбрана, осталось показать игру. [onMove]: осталось открыть [MoveMapScreen]. */
+/**
+ * [onOpen]: карта уже выбрана, осталось показать игру. [onMove]: осталось открыть [MoveMapScreen].
+ * [onShared]: карта предложена отряду, осталось коротко об этом сказать.
+ */
 @Composable
-public fun MyMapsScreen(model: MapsViewModel, onAdd: () -> Unit, onOpen: () -> Unit, onMove: () -> Unit, onBack: () -> Unit) {
+public fun MyMapsScreen(
+    model: MapsViewModel,
+    onAdd: () -> Unit,
+    onOpen: () -> Unit,
+    onMove: () -> Unit,
+    onBack: () -> Unit,
+    onShared: () -> Unit = {},
+) {
     val maps by model.maps.collectAsStateWithLifecycle()
+    val incoming by model.incoming.collectAsStateWithLifecycle()
     val adding by model.adding.collectAsStateWithLifecycle()
+    val inSquad by model.inSquad.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     val swiped = remember { SwipedRow() }
     var opened by remember { mutableStateOf<MyMap?>(null) }
@@ -57,23 +71,26 @@ public fun MyMapsScreen(model: MapsViewModel, onAdd: () -> Unit, onOpen: () -> U
             (adding as? Adding.Working)?.let { work ->
                 item { ProgressRow(work.name, "Готовится, ${(work.progress * 100).toInt()}%", work.progress, model::cancelAdding) }
             }
+            items(incoming, key = { it.id }) { map -> IncomingRow(map, model, swiped) }
             items(maps, key = { it.id }) { map ->
                 SwipeRow(map.id, swiped, onDelete = { deleting = map }) {
                     MapRow(map, onShow = { model.show(map, it) }, onClick = { opened = map })
                 }
             }
-            if (maps.isEmpty() && adding == null) item { Empty("Своих карт нет", glyph = Glyph.Map) }
+            if (maps.isEmpty() && incoming.isEmpty() && adding == null) item { Empty("Своих карт нет", glyph = Glyph.Map) }
         }
         WideButton("Добавить карту", onAdd, glyph = Glyph.Plus, primary = true, enabled = adding !is Adding.Working)
     }
 
     AddingFailed(model)
+    SharingAnswer(model, onShared)
     opened?.let { map ->
         AboutMapSheet(
             map = map,
             onOpen = { model.open(map); onOpen() },
             onMove = { if (model.startMoving(map)) onMove() },
             onShare = { model.share(map, share) },
+            onShareWithSquad = { model.shareWithSquad(map) }.takeIf { inSquad },
             onDismiss = { opened = null },
         )
     }
@@ -90,7 +107,15 @@ public fun MyMapsScreen(model: MapsViewModel, onAdd: () -> Unit, onOpen: () -> U
 }
 
 @Composable
-private fun AboutMapSheet(map: MyMap, onOpen: () -> Unit, onMove: () -> Unit, onShare: () -> Unit, onDismiss: () -> Unit) {
+private fun AboutMapSheet(
+    map: MyMap,
+    onOpen: () -> Unit,
+    onMove: () -> Unit,
+    onShare: () -> Unit,
+    /** `null`: отряд не открыт. */
+    onShareWithSquad: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
     fun closing(action: () -> Unit) = { onDismiss(); action() }
     val header = Modifier.padding(bottom = Space.l)
     SheetDialog(
@@ -100,7 +125,29 @@ private fun AboutMapSheet(map: MyMap, onOpen: () -> Unit, onMove: () -> Unit, on
         WideButton("Открыть", closing(onOpen), glyph = Glyph.Map, primary = true)
         if (map.canMove) WideButton("Изменить положение", closing(onMove), Modifier.padding(top = Space.s), Glyph.Move)
         WideButton("Поделиться", closing(onShare), Modifier.padding(top = Space.s), Glyph.Share)
+        if (onShareWithSquad != null) {
+            WideButton("Поделиться с отрядом", closing(onShareWithSquad), Modifier.padding(top = Space.s), Glyph.People)
+        }
     }
+}
+
+/** Чем кончилось «Поделиться с отрядом». */
+@Composable
+private fun SharingAnswer(model: MapsViewModel, onShared: () -> Unit) {
+    val sharing by model.sharing.collectAsStateWithLifecycle()
+    LaunchedEffect(sharing) {
+        if (sharing == Sharing.Sent) {
+            onShared()
+            model.forgetSharing()
+        }
+    }
+    val (title, text) = when (sharing) {
+        null, Sharing.Sent -> return
+        Sharing.NobodyNear -> "Рядом никого нет" to "Карта передаётся по Bluetooth. Подойдите к своим и попробуйте ещё раз."
+        Sharing.TooBig -> "Слишком большая карта" to "Карта больше 20 МБ, по Bluetooth её не передать. Отправьте файлом."
+        Sharing.Unreadable -> "Карта не отправлена" to "Файл карты не читается. Добавьте её заново."
+    }
+    Dialog(title, text, "Понятно", model::forgetSharing, model::forgetSharing, dismiss = null)
 }
 
 /** Откуда взять карту: готовый файл или картинка, которую надо поставить на место. */

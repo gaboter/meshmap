@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.meshmap.atlas.FileMaps
+import app.meshmap.atlas.IncomingMaps
 import app.meshmap.atlas.MapCourier
 import app.meshmap.atlas.MyMaps
 import app.meshmap.atlas.OfflineMaps
@@ -47,6 +48,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModelOf
@@ -70,7 +72,12 @@ val appModule = module {
     single { PastVpn() }
     single<ServerLink> { get<WebSocketServerLink>() }
     single(createdAtStart = true) { JournalCourier(get(), get(), get()) }
-    single(createdAtStart = true) { MapCourier(File(androidContext().filesDir, "from-server"), get<WebSocketServerLink>(), get(), get(), get()) }
+    single<IncomingMaps>(createdAtStart = true) {
+        val session = get<GameSession>()
+        val folder = File(androidContext().filesDir, "from-server")
+        MapCourier(folder, get<WebSocketServerLink>(), get(), session.snapshot.map { it?.game }, session::request, get(), get())
+    }
+    single(createdAtStart = true) { MapNotification(androidContext(), get(), get()) }
     // Сразу при запуске: если система перезапустила службу, игра должна продолжиться и без экрана.
     single<GameSession>(createdAtStart = true) {
         val database = androidContext().getDatabasePath("meshmap.db")
@@ -85,7 +92,8 @@ val appModule = module {
         val context = androidContext()
         UserPreferences(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("settings") })
     }
-    single<MyMaps> { FileMaps(File(androidContext().filesDir, "maps"), ::readMbTiles, get()) }
+    single { FileMaps(File(androidContext().filesDir, "maps"), ::readMbTiles, get()) }
+    single<MyMaps> { get<FileMaps>() }
     single<MarkerKits> { FileMarkerKits(File(androidContext().filesDir, "markers"), get()) }
     single {
         val context = androidContext()

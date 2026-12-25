@@ -38,7 +38,11 @@ public sealed interface Event {
     public data object Tick : Device
 
     @Serializable @SerialName("peerSeen")
-    public data class PeerSeen(val peer: Long) : Device
+    public data class PeerSeen(
+        val peer: Long,
+        /** Сила его рекламы, дБм. `null`: телефон её не измерил. */
+        val rssi: Int? = null,
+    ) : Device
 
     @Serializable @SerialName("connectFailed")
     public data class ConnectFailed(val peer: Long) : Device
@@ -151,6 +155,23 @@ public sealed interface Event {
     @Serializable @SerialName("disconnectServer")
     public data object DisconnectServer : Command
 
+    /** Предложить отряду файл карты по пути [path]. Качают его только те, кто согласится. */
+    @Serializable @SerialName("shareMap")
+    public data class ShareMap(
+        val path: String,
+        val name: String,
+        val place: MapPlace?,
+        val opacity: Double,
+    ) : Command
+
+    /** Качать предложенную карту в файл [into]. [map] это её отпечаток. */
+    @Serializable @SerialName("acceptMap")
+    public data class AcceptMap(val map: String, val into: String) : Command
+
+    /** Отклонить или забыть предложение. Повторно оно не всплывёт. */
+    @Serializable @SerialName("declineMap")
+    public data class DeclineMap(val map: String) : Command
+
     @Serializable @SerialName("recordTrack")
     public data class RecordTrack(val on: Boolean) : Command
 
@@ -205,6 +226,10 @@ public enum class Refusal {
     @SerialName("notAServer") NotAServer,
     /** У этого сервера другой отряд. */
     @SerialName("otherSquad") OtherSquad,
+    /** Карта слишком большая, чтобы отдавать её по Bluetooth. */
+    @SerialName("mapTooBig") MapTooBig,
+    /** Файл карты не читается. */
+    @SerialName("mapUnreadable") MapUnreadable,
 }
 
 @Serializable

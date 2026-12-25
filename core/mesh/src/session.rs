@@ -4,6 +4,7 @@ use meshmap_crypto::{LinkNonce, LinkProof};
 use meshmap_proto::{CellKey, CellKind, PlayerId, Record, Stamp};
 use meshmap_state::World;
 
+use crate::delay::Delay;
 use crate::frame::{Frame, PROTOCOL};
 use crate::packet::{Assembler, Splitter};
 use crate::plan::priority;
@@ -30,7 +31,6 @@ pub enum LinkKind {
 /// Кадров с записями без подтверждения. Не даёт завалить медленный канал.
 const WINDOW: usize = 4;
 const WIDE_WINDOW: usize = 32;
-const ACK_TIMEOUT: Millis = 8_000;
 const HANDSHAKE_TIMEOUT: Millis = 15_000;
 /// Пакет знакомства мог потеряться, тогда здороваемся ещё раз.
 const HELLO_EVERY: Millis = 3_000;
@@ -70,8 +70,11 @@ pub(crate) struct Session {
     known: HashMap<CellKey, Stamp>,
     peer_digest_complete: bool,
     flights: VecDeque<Flight>,
+    delay: Delay,
     next_seq: u16,
     sent_at: HashMap<CellKey, Millis>,
+    /// Всё важное уже отправлено.
+    idle: bool,
     last_heard: Millis,
     last_spoke: Millis,
     rssi: Option<i8>,
@@ -98,6 +101,7 @@ pub(crate) enum Heard {
     /// У соседа тот же код отряда, можно обмениваться всем.
     InStep,
     Records(Vec<Record>),
+    Extra(Vec<u8>),
     /// Чужой или несовместимый телефон.
     Refused,
 }
@@ -120,8 +124,10 @@ impl Session {
             known: HashMap::new(),
             peer_digest_complete: false,
             flights: VecDeque::new(),
+            delay: Delay::default(),
             next_seq: 0,
             sent_at: HashMap::new(),
+            idle: false,
             last_heard: now,
             last_spoke: now,
             rssi: None,
@@ -137,6 +143,11 @@ impl Session {
 
     pub fn is_in_step(&self) -> bool {
         self.in_step
+    }
+
+    /// Соседу сейчас нечего отправить важнее карты.
+    pub fn is_idle(&self) -> bool {
+        self.in_step && self.idle
     }
 
     pub fn is_wide(&self) -> bool {
@@ -168,8 +179,7 @@ impl Session {
     }
 
     pub fn set_rssi(&mut self, rssi: i8) {
-        // Одиночные замеры прыгают на десяток дБ, поэтому сглаживаем.
-        self.rssi = Some(self.rssi.map_or(rssi, |old| ((i16::from(old) * 3 + i16::from(rssi)) / 4) as i8));
+        self.rssi = Some(smooth_rssi(self.rssi, rssi));
     }
 
     pub fn is_dead(&self, now: Millis) -> bool {
@@ -232,6 +242,8 @@ impl Session {
             Frame::Ack(seq) => {
                 if let Some(index) = self.flights.iter().position(|flight| flight.seq == seq) {
                     let flight = self.flights.remove(index).expect("номер только что найден");
+                    // У повторной отправки номер новый, поэтому чужое подтверждение сюда не попадёт.
+                    self.delay.measured(now.saturating_sub(flight.sent_at));
                     flight.cells.into_iter().for_each(|(key, stamp)| self.learn(key, stamp));
                 }
                 Heard::Nothing
@@ -242,7 +254,14 @@ impl Session {
                 }
                 Heard::Nothing
             }
+            Frame::Extra(message) if self.in_step && !self.is_wide() => Heard::Extra(message),
+            Frame::Extra(_) => Heard::Nothing,
         }
+    }
+
+    /// Сообщение не о записях. Дойдёт ли оно, сеть не следит.
+    pub fn extra(&mut self, message: Vec<u8>, now: Millis) -> Vec<Vec<u8>> {
+        self.pack(&Frame::Extra(message), now)
     }
 
     /// Мой код сменился.
@@ -287,6 +306,7 @@ impl Session {
     /// Поддерживает разговор: знакомится, отправляет новости, а в тишине подаёт голос.
     /// По запасному соединению новости не идут.
     pub fn pump(&mut self, world: &World, spare: bool, now: Millis, out: &mut Vec<Vec<u8>>) {
+        self.idle = false;
         let Some(ready_at) = self.ready_at else {
             if now.saturating_sub(self.last_spoke) >= HELLO_EVERY {
                 out.extend(self.hello(world.me(), now));
@@ -309,7 +329,11 @@ impl Session {
 
     /// Отправляет всё свежее, чего у соседа ещё нет, пока есть место в окне.
     fn send_news(&mut self, world: &World, now: Millis, out: &mut Vec<Vec<u8>>) {
-        self.flights.retain(|flight| now.saturating_sub(flight.sent_at) < ACK_TIMEOUT);
+        let (patience, before) = (self.delay.patience(), self.flights.len());
+        self.flights.retain(|flight| now.saturating_sub(flight.sent_at) < patience);
+        if self.flights.len() < before {
+            self.delay.missed();
+        }
         let window = if self.is_wide() { WIDE_WINDOW } else { WINDOW };
         if self.flights.len() < window {
             let mut queue = self.missing(world, now).into_iter().peekable();
@@ -317,6 +341,7 @@ impl Session {
                 let batch = self.next_batch(&mut queue);
                 self.send_records(batch, now, out);
             }
+            self.idle = queue.peek().is_none();
         }
     }
 
@@ -389,4 +414,9 @@ impl Session {
         self.sent_bytes += packets.iter().map(|packet| packet.len() as u64).sum::<u64>();
         packets
     }
+}
+
+/// Одиночные замеры прыгают на десяток дБ, поэтому сглаживаем.
+pub(crate) fn smooth_rssi(old: Option<i8>, new: i8) -> i8 {
+    old.map_or(new, |old| ((i16::from(old) * 3 + i16::from(new)) / 4) as i8)
 }

@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.meshmap.atlas.IncomingMaps
+import app.meshmap.design.FullScreen
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.hideBars
 import app.meshmap.feature.game.LocalDeviceControls
@@ -31,6 +33,8 @@ class MainActivity : ComponentActivity() {
     private val controls = SystemControls(this) { session.refreshDevices() }
     private val updates: UpdateViewModel by viewModel()
     private val installer = UpdateInstaller(this) { allowed -> updates.continueInstall(allowed) }
+    private val incoming: IncomingMaps by inject()
+    private val mapNotification: MapNotification by inject()
     private var asked by mutableStateOf<OpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,8 +49,11 @@ class MainActivity : ComponentActivity() {
             MeshmapTheme(settings) {
                 val back = MeshmapTheme.colors.window.toArgb()
                 LaunchedEffect(back) { window.setBackgroundDrawable(back.toDrawable()) }
-                CompositionLocalProvider(LocalDeviceControls provides controls) { MeshmapApp(session, asked, onAnswered = { asked = null }) }
+                CompositionLocalProvider(LocalDeviceControls provides controls) {
+                    FullScreen { MeshmapApp(session, asked, onAnswered = { asked = null }) }
+                }
                 UpdateFlow(updates, installer)
+                AskAboutMap(incoming)
             }
         }
     }
@@ -60,6 +67,16 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) window.hideBars()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mapNotification.setOnScreen(true)
+    }
+
+    override fun onStop() {
+        mapNotification.setOnScreen(false)
+        super.onStop()
     }
 
     override fun onResume() {

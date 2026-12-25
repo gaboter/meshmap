@@ -119,12 +119,12 @@ private fun Connected(
             Sharing(game, server, status, onShare)
         }
     }
-    ListRow("Отключить сервер", danger = true, onClick = { asking = true })
+    ListRow("Отключиться от сервера", danger = true, onClick = { asking = true })
     if (asking) {
         Dialog(
-            title = "Отключить сервер?",
+            title = "Отключиться от сервера?",
             text = if (server.shared) "Отключится только этот телефон. У остальных связь с сервером останется." else "Подключить его снова можно кодом или ссылкой.",
-            confirm = "Отключить",
+            confirm = "Отключиться",
             onConfirm = { asking = false; onDisconnect() },
             onDismiss = { asking = false },
             danger = true,

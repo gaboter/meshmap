@@ -1,5 +1,6 @@
 package app.meshmap.server
 
+import app.meshmap.engine.MapPlace
 import app.meshmap.engine.ServerCard
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +11,7 @@ public interface ServerLink {
     public val status: StateFlow<ServerStatus?>
     public val events: Flow<ServerEvent>
 
-    /** Карты, которые штаб отправил отряду. */
+    /** Карты, включённые на сервере. После обрыва связи остаются последние известные. */
     public val files: StateFlow<List<ServerFile>>
 
     /** Держать связь с этим сервером, `null`: ни с каким. */
@@ -51,7 +52,16 @@ public sealed interface ServerEvent {
     public class Packet(public val link: Int, public val bytes: ByteArray) : ServerEvent
 }
 
-public data class ServerFile(val id: String, val name: String, val bytes: Long)
+public data class ServerFile(
+    /** Отпечаток содержимого: SHA-256, 64 шестнадцатеричных знака. */
+    val id: String,
+    val name: String,
+    val bytes: Long,
+    /** `null`: карта лежит как в файле. */
+    val place: MapPlace? = null,
+    /** Видимость от 0 до 1. */
+    val opacity: Float = 1f,
+)
 
 public enum class HandOver {
     Done,

@@ -54,14 +54,17 @@ public data class MapUnit(
     /** Градусы от севера. `null`: курс неизвестен, моя стрелка смотрит вверх экрана, а у остальных нет сектора. Знаки раненого и мёртвого не вращаются. */
     val heading: Double?,
     val label: MapLabel?,
-    /** Цвет чужого живого бойца. У остальных знаков цвет свой. */
+    /** Цвет стрелки или кружка. У остальных знаков цвет свой, а моя стрелка без него того цвета, который выбрал игрок. */
     val color: Color = Color.Unspecified,
 ) {
     val isMe: Boolean get() = sign == Sign.Me || sign == Sign.MeLost
     internal val isAlly: Boolean get() = sign == Sign.Ally || sign == Sign.AllyOld
 
+    /** Рисуется цветом [color], остальные знаки готовы заранее. */
+    internal val isPainted: Boolean get() = isMe || isAlly
+
     /** На сколько повернуть знак. `null`: он всегда стоит ровно. */
-    internal val turn: Double? get() = heading.takeIf { isMe || isAlly }
+    internal val turn: Double? get() = heading.takeIf { isPainted }
 }
 
 @Immutable

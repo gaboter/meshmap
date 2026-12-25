@@ -94,10 +94,10 @@ class BleRadio(private val context: Context, private val journal: Journal) : Rad
         val manager = manager ?: return
         val adapter = adapter ?: return
         val server = LinkServer(handler, journal, ::nextId, ::emit, onOpened = ::remember, onClosed = ::forget)
-        val lookout = Lookout(adapter, handler, journal) { peer, device ->
+        val lookout = Lookout(adapter, handler, journal) { peer, device, rssi ->
             if (peer != me) {
                 devices[peer] = device
-                emit(RadioEvent.PeerSeen(peer))
+                emit(RadioEvent.PeerSeen(peer, rssi))
             }
         }
         session = Session(service, me, Beacon(adapter, journal), lookout, server).apply {

@@ -1,10 +1,10 @@
 // С2б: колесо меток по правой кнопке и карточка метки.
 import { picture, post, wish } from '../lib/api.js'
-import { age, duration } from '../lib/format.js'
+import { duration } from '../lib/format.js'
 import { change, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
 import { markerId } from '../map/live.js'
-import { Button, Hint, IconButton, Metrics, Sign } from '../ui/controls.js'
+import { Button, IconButton, Metrics, Sign } from '../ui/controls.js'
 
 const KINDS = [['infantry', 'Пехота'], ['vehicle', 'Техника'], ['mortar', 'Миномёт'], ['sniper', 'Снайпер'],
   ['danger', 'Опасность'], ['rally', 'Сбор'], ['medic', 'Медик'], ['ammo', 'Боеприпасы']]
@@ -56,9 +56,7 @@ const titleOf = marker => marker.title ?? KINDS.find(([kind]) => kind === marker
 
 export function MarkerCard(marker) {
   const mine = marker.author === state.game.me
-  const [now, close] = [Date.now(), () => change({ selected: null })]
-  const total = Math.max(1, marker.expiresAt - marker.prolongedAt)
-  const share = Math.min(1, Math.max(0, (marker.expiresAt - now) / total))
+  const close = () => change({ selected: null })
   const remove = () => {
     close()
     wish(post('/api/game', { type: 'removeMarker', slot: marker.slot }))
@@ -67,11 +65,10 @@ export function MarkerCard(marker) {
   return h('section', { class: 'card', key: 'marker' },
     h('div', { class: 'head' },
       marker.kind ? Sign(`marker_${marker.kind}`, 44) : h('img', { class: 'sign', style: 'width:44px;height:44px', ref: el => showPicture(el, marker.picture) }),
-      h('div', { class: 'words' }, h('h2', null, titleOf(marker)), Hint(`${mine ? 'Вы' : marker.authorCallsign ?? 'Без позывного'}, ${age(now - marker.createdAt)} назад`)),
+      h('div', { class: 'words' }, h('h2', null, titleOf(marker))),
       mine && IconButton('trash', 'Убрать метку', remove, { kind: 'plain' }),
       IconButton('close', 'Закрыть', close)),
-    Metrics([['Исчезнет через', duration(marker.expiresAt - now)]]),
-    h('div', { class: 'progress' }, h('i', { style: `width:${share * 100}%` })),
+    Metrics([[mine ? 'Вы' : marker.authorCallsign ?? 'Без позывного', `Исчезнет через ${duration(marker.expiresAt - Date.now())}`]]),
     h('div', { class: 'options' }, PROLONG_MINUTES.map(minutes =>
       Button(minutes < 60 ? `+${minutes} мин` : '+1 час', null, () => prolong(minutes), { more: 'low' }))))
 }

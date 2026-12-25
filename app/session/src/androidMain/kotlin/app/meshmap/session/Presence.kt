@@ -30,7 +30,7 @@ public class Presence(private val context: Context, private val journal: Journal
     /** Состояние, которое игрок выбрал кнопкой уведомления. */
     public val vitals: Flow<Vitals> = pressed.receiveAsFlow()
 
-    /** Игрок нажал «Выключить» в уведомлении. */
+    /** Игрок нажал «Выйти» в уведомлении. */
     public val quits: Flow<Unit> = quit.receiveAsFlow()
 
     init {

@@ -1,4 +1,4 @@
-// Состояние страницы. Разделы program, game, server, tunnel, maps, offline, update присылает программа, остальное выбирает человек.
+// Состояние страницы. Разделы program, game, server, tunnel, maps, update присылает программа, остальное выбирает человек.
 
 export const state = {
   /** `null`, пока программа не ответила. */
@@ -7,7 +7,6 @@ export const state = {
   server: null,
   tunnel: null,
   maps: [],
-  offline: { regions: [], saveViewed: false },
   update: { phase: 'idle' },
 
   /** Связь страницы с программой: 'waiting', 'on', 'lost' или 'stranger', если ключ не подошёл. */

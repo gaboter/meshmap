@@ -49,7 +49,7 @@ async fn live_state_needs_the_key_and_then_tells_everything() {
     request.headers_mut().insert("sec-websocket-protocol", format!("meshmap, key.{key}").parse().unwrap());
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     let mut state = serde_json::Map::new();
-    while state.len() < 7 {
+    while state.len() < 6 {
         let text = socket.next().await.unwrap().unwrap().into_text().unwrap();
         state.append(serde_json::from_str::<serde_json::Value>(&text).unwrap().as_object_mut().unwrap());
     }

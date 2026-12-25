@@ -4,12 +4,13 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use meshmap_crypto::{random_bytes, Code, Identity, Invite, InviteError};
 use meshmap_mesh::{LinkId, LinkKind};
-use meshmap_proto::{GeoPoint, MarkerSign, PlayerId, ServerCard};
+use meshmap_proto::{GeoPoint, MarkerSign, PictureId, PlayerId, ServerCard};
 use meshmap_store::{GameId, Store, StoreError, StoredGame, TrackId};
 use thiserror::Error;
 
 use crate::api::{Action, Event, Fix, Now, Outcome, Query, Refusal};
-use crate::game::{parse_picture_name, Game, MAX_PICTURE_BYTES};
+use crate::game::{Game, MAX_PICTURE_BYTES};
+use crate::hex::parse_hex;
 use crate::recorder::Recorder;
 use crate::server::{show_card, ServerChoice};
 use crate::snapshot::{Answer, CodeSnapshot, GameCard, Place, Snapshot, TrackCard, TrackPointSnapshot};
@@ -181,7 +182,7 @@ impl Engine {
                 Answer::Track(points.collect())
             }
             Query::Picture { picture } => {
-                let image = parse_picture_name(&picture).and_then(|id| game?.picture(id));
+                let image = parse_hex(&picture).and_then(|id| game?.picture(PictureId(id)));
                 Answer::Picture(image.map(|image| STANDARD.encode(image)))
             }
             Query::ReadCode { code } => Answer::Code(Code::decode(&code).ok().map(|code| self.show_code(code, now))),
@@ -434,7 +435,7 @@ impl Engine {
 /// События, которые касаются только открытой игры.
 fn play(game: &mut Game, event: Event, now: Now, outcome: &mut Outcome) -> Result<()> {
     match event {
-        Event::PeerSeen { peer } => game.peer_seen(PlayerId(peer), now),
+        Event::PeerSeen { peer, rssi } => game.peer_seen(PlayerId(peer), rssi, now),
         Event::ConnectFailed { peer } => game.connect_failed(PlayerId(peer), now),
         Event::LinkUp { link, outgoing, mtu, server } => {
             let kind = if server { LinkKind::Server } else { LinkKind::Bluetooth { outgoing } };
@@ -469,6 +470,19 @@ fn play(game: &mut Game, event: Event, now: Now, outcome: &mut Outcome) -> Resul
                 Event::WatchTrail { player, on } => game.watch_trail(PlayerId(player), on),
                 Event::WatchTrails { on } => game.watch_all_trails(on),
                 Event::WatchMyTrail { on } => game.watch_my_trail(on),
+                Event::ShareMap { path, name, place, opacity } => {
+                    outcome.refusal = game.share_map(Path::new(&path), &name, place, opacity, now).err();
+                }
+                Event::AcceptMap { map, into } => {
+                    if let Some(map) = parse_hex(&map) {
+                        game.accept_map(&map, Path::new(&into), now);
+                    }
+                }
+                Event::DeclineMap { map } => {
+                    if let Some(map) = parse_hex(&map) {
+                        game.decline_map(&map);
+                    }
+                }
                 Event::ShareServer { on } => game.share_server(on, now),
                 Event::DisconnectServer => game.disconnect_server(),
                 Event::ChangeCode { remove } if game.is_captain(now) => {

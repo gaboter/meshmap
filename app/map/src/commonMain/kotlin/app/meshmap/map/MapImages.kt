@@ -8,7 +8,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.meshmap.design.AllyPainter
+import app.meshmap.design.ArrowPainter
 import app.meshmap.design.Glyph
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Palette
@@ -72,11 +73,13 @@ internal class MapImages(
         return draw(side, side) { with(painter) { draw(size) } }
     }
 
-    fun unit(unit: MapUnit): ImageBitmap =
-        if (unit.isAlly) ally(unit.color, old = unit.sign == Sign.AllyOld, directed = unit.heading != null) else sign(unit.sign)
+    fun unit(unit: MapUnit): ImageBitmap = when {
+        unit.isMe -> unit(ArrowPainter(unit.color.takeOrElse { palette.self }, outline, hollow = unit.sign == Sign.MeLost))
+        unit.isAlly -> unit(AllyPainter(unit.color, outline, old = unit.sign == Sign.AllyOld, directed = unit.heading != null))
+        else -> sign(unit.sign)
+    }
 
-    private fun ally(color: Color, old: Boolean, directed: Boolean): ImageBitmap =
-        draw(UNIT_SIZE, UNIT_SIZE) { with(AllyPainter(color, outline, old, directed)) { draw(size) } }
+    private fun unit(painter: Painter): ImageBitmap = draw(UNIT_SIZE, UNIT_SIZE) { with(painter) { draw(size) } }
 
     fun ring(): ImageBitmap = draw(RING_SIZE, RING_SIZE) {
         val width = 2.dp.toPx()
@@ -165,7 +168,7 @@ internal class MapImages(
         private val MARKERS = setOf(
             Sign.Infantry, Sign.Vehicle, Sign.Mortar, Sign.Sniper, Sign.Danger, Sign.Rally, Sign.Medic, Sign.Ammo,
         )
-        val USED = MARKERS + listOf(Sign.Me, Sign.MeLost, Sign.Wounded, Sign.Dead)
+        val USED = MARKERS + listOf(Sign.Wounded, Sign.Dead)
     }
 }
 

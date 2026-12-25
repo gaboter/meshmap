@@ -12,14 +12,14 @@ use meshmap_engine::{Event, GameSnapshot, Refusal};
 use meshmap_proto::ServerCard;
 use serde::Serialize;
 use tokio::sync::watch;
-use tokio::time::{interval, sleep};
+use tokio::time::{interval, sleep, timeout};
 
 use crate::clock::unix_ms;
 use crate::core::{Core, Refused};
 use crate::history::{History, Recorder};
 use crate::journal::{self, Part};
-use crate::maps::{Maps, SentFile};
-use crate::phones::{letters, Door, Phones, TrafficNow};
+use crate::maps::{Maps, SharedMap};
+use crate::phones::{Door, Letter, Phones, TrafficNow};
 use crate::seal::Seal;
 use crate::search::Search;
 use crate::settings::Settings;
@@ -39,7 +39,9 @@ const GAME_SECS: u32 = 7 * 24 * 3600;
 const ADDRESSES_EVERY: Duration = Duration::from_secs(5);
 const FIREWALL_EVERY: Duration = Duration::from_secs(10);
 /// Когда подключаются сразу все, письма не рассылаются на каждого отдельно.
-const LETTERS_EVERY: Duration = Duration::from_millis(500);
+const STATUS_EVERY: Duration = Duration::from_millis(500);
+/// Пока карту двигают раз за разом, отряду о ней не пишем.
+const MAPS_SETTLE: Duration = Duration::from_secs(1);
 
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 
@@ -87,7 +89,7 @@ pub struct App {
     pub door: Door,
     pub history: History,
     pub maps: Maps,
-    pub tiles: Arc<Tiles>,
+    pub tiles: Tiles,
     pub tunnel: Arc<Tunnel>,
     pub search: Search,
     pub update: Arc<Update>,
@@ -155,7 +157,7 @@ impl App {
             door: Door::default(),
             history,
             maps: Maps::open(folder.join("maps"))?,
-            tiles: Tiles::open(&folder.join("tiles.db"))?,
+            tiles: Tiles::new(),
             tunnel: Tunnel::new(folder.join("xtunnel"), settings.clone(), phones.clone()),
             search: Search::new(),
             update: Update::new(folder.clone()),
@@ -178,7 +180,10 @@ impl App {
         tokio::spawn(watch_addresses(app.clone()));
         tokio::spawn(watch_firewall(app.clone()));
         tokio::spawn(watch_game(app.clone()));
-        tokio::spawn(send_letters(app.clone()));
+        tokio::spawn(send_status(app.clone()));
+        tokio::spawn(send_maps(app.clone()));
+        let old_maps = app.clone();
+        tokio::task::spawn_blocking(move || old_maps.maps.finish_old());
         Ok(app)
     }
 
@@ -221,7 +226,7 @@ impl App {
 
     /// Ключ карт, журналов и писем. Меняется вместе с кодом отряда.
     pub fn files_seal(&self) -> Option<Seal> {
-        let key = STANDARD.decode(self.game()?.server?.files_key).ok()?;
+        let key = STANDARD.decode(self.files_key()?).ok()?;
         Some(Seal::new(&key.try_into().ok()?))
     }
 
@@ -230,18 +235,21 @@ impl App {
         from.is_loopback() && self.tunnel.is_on()
     }
 
-    /// Письма, с которых начинается каждое соединение.
+    /// Письма, с которых начинается каждое соединение. По первому телефон узнаёт свой сервер.
     pub fn letters(&self) -> Vec<String> {
-        self.files_seal().map_or(Vec::new(), |seal| letters(&seal, &self.phones.players(), &self.sent_files()))
+        let Some(seal) = self.files_seal() else { return Vec::new() };
+        vec![Letter::Status { phones: &self.phones.players() }.sealed(&seal), Letter::Maps { maps: &self.maps.shared() }.sealed(&seal)]
     }
 
-    fn sent_files(&self) -> Vec<SentFile> {
-        self.game().map_or(Vec::new(), |game| self.maps.sent_files(game.id))
+    fn files_key(&self) -> Option<String> {
+        Some(self.game()?.server?.files_key)
     }
 
-    /// Файл карты, которую отправили нынешнему отряду.
-    pub fn sent_file(&self, id: &str) -> Option<PathBuf> {
-        self.maps.sent_file(id, self.game()?.id)
+    /// Письмо всем, кто уже представился.
+    fn send_letter(&self, letter: &Letter) {
+        if let Some(seal) = self.files_seal() {
+            self.phones.send_to_known(&letter.sealed(&seal));
+        }
     }
 
     pub fn reach(&self) -> Reach {
@@ -352,11 +360,6 @@ impl App {
                 Err(Problem("Windows не добавила разрешение. Подробности в журнале.".into()))
             }
         }
-    }
-
-    pub fn send_map(&self, id: &str) -> Result<(), Problem> {
-        let game = self.game().filter(|game| !game.solo).ok_or_else(|| Problem("Сначала откройте отряд.".into()))?;
-        Ok(self.maps.send(id, game.id)?)
     }
 
     pub fn enable_tunnel(self: &Arc<Self>, key: Option<&str>) -> Result<(), Problem> {
@@ -570,24 +573,43 @@ async fn watch_game(app: Arc<App>) {
     }
 }
 
-/// Держит у телефонов свежими список подключённых и список карт.
-async fn send_letters(app: Arc<App>) {
-    let (mut phones, mut maps, mut state) = (app.phones.changes(), app.maps.changes(), app.core.watch());
+/// Держит у телефонов свежим список подключённых. Ключ меняется вместе с кодом отряда, тогда пишем заново.
+async fn send_status(app: Arc<App>) {
+    let (mut phones, mut state) = (app.phones.changes(), app.core.watch());
     let mut sent = None;
     loop {
         tokio::select! {
             _ = phones.changed() => {}
+            changed = state.changed() => if changed.is_err() { return },
+        }
+        let news = (app.files_key(), app.phones.players());
+        if sent.as_ref() != Some(&news) {
+            app.send_letter(&Letter::Status { phones: &news.1 });
+            sent = Some(news);
+            sleep(STATUS_EVERY).await;
+        }
+    }
+}
+
+/// Держит у телефонов свежим список карт.
+async fn send_maps(app: Arc<App>) {
+    let (mut maps, mut state) = (app.maps.changes(), app.core.watch());
+    let mut sent = (None, Vec::<SharedMap>::new());
+    loop {
+        tokio::select! {
             _ = maps.changed() => {}
             changed = state.changed() => if changed.is_err() { return },
         }
-        let key = app.game().and_then(|game| Some(game.server?.files_key));
-        let news = (key, app.phones.players(), app.sent_files());
-        if news.0.is_none() || sent.as_ref() == Some(&news) {
-            continue;
+        let mut news = (app.files_key(), app.maps.shared());
+        // Даже если карту вернули на место: кто подключился посередине, видел её на новом.
+        let changed = news != sent;
+        while changed && timeout(MAPS_SETTLE, maps.changed()).await.is_ok() {
+            news = (app.files_key(), app.maps.shared());
         }
-        app.letters().iter().for_each(|letter| app.phones.send_to_known(letter));
-        sent = Some(news);
-        sleep(LETTERS_EVERY).await;
+        if changed {
+            app.send_letter(&Letter::Maps { maps: &news.1 });
+            sent = news;
+        }
     }
 }
 
