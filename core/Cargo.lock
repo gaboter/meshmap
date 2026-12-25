@@ -1138,7 +1138,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "meshmap-crypto"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "meshmap-engine"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "base64 0.22.1",
  "meshmap-crypto",
@@ -1171,7 +1171,7 @@ dependencies = [
 
 [[package]]
 name = "meshmap-ffi"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "jni",
  "meshmap-engine",
@@ -1180,7 +1180,7 @@ dependencies = [
 
 [[package]]
 name = "meshmap-mesh"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "meshmap-crypto",
  "meshmap-proto",
@@ -1189,14 +1189,14 @@ dependencies = [
 
 [[package]]
 name = "meshmap-proto"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "thiserror 2.0.24",
 ]
 
 [[package]]
 name = "meshmap-server"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -1228,7 +1228,7 @@ dependencies = [
 
 [[package]]
 name = "meshmap-share"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "meshmap-crypto",
  "meshmap-mesh",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "meshmap-state"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "meshmap-crypto",
  "meshmap-proto",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "meshmap-store"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "meshmap-proto",
  "rusqlite",

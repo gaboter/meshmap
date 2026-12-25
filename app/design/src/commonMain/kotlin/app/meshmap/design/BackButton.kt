@@ -31,7 +31,7 @@ import androidx.compose.ui.semantics.semantics
 public val LocalToMap: ProvidableCompositionLocal<(() -> Unit)?> = staticCompositionLocalOf { null }
 
 /**
- * «Назад». Если держать три секунды, кнопка заполнится и вернёт сразу на карту.
+ * «Назад». Если держать секунду, кнопка заполнится и вернёт сразу на карту.
  *
  * Отпустили раньше: заполнение сбрасывается, и ничего не происходит. [beforeLeaving] вызывается и при обычном
  * шаге назад, и при возврате на карту.
@@ -81,6 +81,6 @@ public fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier, beforeL
     }
 }
 
-private const val HOLD_MS = 3_000
+private const val HOLD_MS = 1_000
 private const val TAP_MS = 300
 private const val RESET_MS = 150

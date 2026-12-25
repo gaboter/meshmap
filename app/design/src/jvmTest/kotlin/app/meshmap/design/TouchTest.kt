@@ -31,14 +31,14 @@ class TouchTest {
     }
 
     @Test
-    fun `Три секунды удержания возвращают на карту`() = backButton {
-        press(BUTTON, ms = 3_200)
+    fun `Секунда удержания возвращает на карту`() = backButton {
+        press(BUTTON, ms = 1_200)
         assertEquals(listOf("уходим", "карта"), seen)
     }
 
     @Test
-    fun `Отпустили раньше трёх секунд, и ничего не произошло`() = backButton {
-        press(BUTTON, ms = 2_500)
+    fun `Отпустили раньше секунды, и ничего не произошло`() = backButton {
+        press(BUTTON, ms = 700)
         assertEquals(emptyList(), seen)
         press(BUTTON, ms = 100)
         assertEquals(listOf("уходим", "назад"), seen)
