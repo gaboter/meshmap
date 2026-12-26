@@ -40,8 +40,9 @@ internal class SessionNotification(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
         if (notice != null) {
             builder.setContentText(notice.text).setStyle(NotificationCompat.BigTextStyle().bigText(notice.details))
-            Vitals.entries.filter { it != notice.vitals && (it != Vitals.Wounded || notice.vitals != Vitals.Dead) }
-                .forEach { builder.addAction(button(it)) }
+            notice.vitals?.let { now ->
+                Vitals.entries.filter { it != now && (it != Vitals.Wounded || now != Vitals.Dead) }.forEach { builder.addAction(button(it)) }
+            }
             builder.addAction(quit())
         }
         return builder.build()

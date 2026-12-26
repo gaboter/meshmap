@@ -78,6 +78,8 @@ internal class Shot(
     val drag: Pair<Offset, Offset>? = null,
     /** Список, который перед снимком пролистывают до конца. */
     val scroll: Offset? = null,
+    /** Разрешила ли система работать в фоне. */
+    val background: Boolean = true,
     val content: @Composable () -> Unit,
 )
 
@@ -95,9 +97,10 @@ private fun map(
     then: Offset? = null,
     camera: MapCamera = MapCamera(),
     incoming: IncomingMaps = IncomingMaps.None,
+    background: Boolean = true,
 ): Shot {
     val model = GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, camera, incoming)
-    return Shot(name, tap, hold, scale, then) { GameScreen(model, nothing, nothing, nothing, nothing) }
+    return Shot(name, tap, hold, scale, then, background = background) { GameScreen(model, nothing, nothing, nothing, nothing) }
 }
 
 private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, heading = 40.0, course = 40.0, live = false)
@@ -235,6 +238,8 @@ private fun shots(landscape: Boolean): List<Shot> {
         map("map-off-solo", off(solo), plate),
         map("map-denied-open", FakeSession(Snapshot("Ворон", game), RadioStatus.Denied, GpsStatus.Denied, self = lost), plate),
         map("map-gps-off-open", FakeSession(Snapshot("Ворон", game), gps = GpsStatus.Off, self = lost), plate),
+        map("map-background-open", tap = plate, background = false),
+        map("map-background-solo", FakeSession(Snapshot("Ворон", solo)), plate, background = false),
         map("map-me-wounded", FakeSession(Snapshot("Ворон", game.me(Vitals.Wounded)))),
         map("map-me-dead", FakeSession(Snapshot("Ворон", game.me(Vitals.Dead))), plate),
         map("map-me-wounded-lost", FakeSession(Snapshot("Ворон", game.me(Vitals.Wounded)), gps = GpsStatus.Searching(0), self = lost), plate),
@@ -265,7 +270,7 @@ fun main(args: Array<String>) = runBlocking(Dispatchers.Main) {
 
 private suspend fun render(shot: Shot, theme: ThemeChoice, width: Int, height: Int): ByteArray {
     val scene = ImageComposeScene((width * DENSITY).toInt(), (height * DENSITY).toInt(), Density(DENSITY)) {
-        CompositionLocalProvider(LocalLifecycleOwner provides AlwaysResumed, LocalDeviceControls provides NoDevices) {
+        CompositionLocalProvider(LocalLifecycleOwner provides AlwaysResumed, LocalDeviceControls provides NoDevices(worksInBackground = shot.background)) {
             MeshmapTheme(UserSettings(shot.scale, theme)) { shot.content() }
         }
     }
@@ -332,8 +337,9 @@ private object Downloading : IncomingMaps by IncomingMaps.None {
     )
 }
 
-private object NoDevices : DeviceControls {
+private class NoDevices(override val worksInBackground: Boolean) : DeviceControls {
     override fun enableBluetooth() = Unit
     override fun enableGps() = Unit
+    override fun allowBackground() = Unit
     override fun prepare(withBluetooth: Boolean) = Unit
 }

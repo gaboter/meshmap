@@ -175,7 +175,7 @@ private fun fixesFor(state: GameState): List<Fix> {
         when (state.gps) {
             GpsStatus.Off -> add(Fix("Включить GPS", Glyph.Gps, controls::enableGps))
             GpsStatus.Denied -> add(Fix("Разрешить GPS", Glyph.Gps, controls::enableGps))
-            else -> Unit
+            else -> if (!controls.worksInBackground) add(Fix("Разрешить GPS в фоне", Glyph.Gps, controls::allowBackground))
         }
     }
 }

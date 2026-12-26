@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Поставить новую версию, которую игрок сам попросил скачать. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Без исключения из экономии батареи MIUI через минуту после блокировки отбирает GPS даже у службы с уведомлением. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Сервер отряда в домашней сети работает без TLS: всё, что к нему идёт, уже зашифровано ключом отряда. -->
     <application

@@ -5,18 +5,22 @@ import app.meshmap.engine.Recording
 import app.meshmap.engine.Vitals
 import kotlin.math.roundToInt
 
-/** Уведомление, которое висит всю игру. */
+/** Уведомление, которое висит, пока приложение работает в фоне. */
 public data class Notice(
     val title: String,
     /** Свёрнутое: одна строка. */
     val text: String,
     /** Развёрнутое. */
     val details: String,
-    /** Моё состояние: от него зависят кнопки. */
-    val vitals: Vitals,
+    /** Моё состояние: от него зависят кнопки. `null` без отряда: показывать состояние некому. */
+    val vitals: Vitals?,
 )
 
 internal fun noticeOf(game: Game, radio: RadioStatus, gps: GpsStatus, recording: Recording): Notice {
+    if (game.solo) {
+        val track = if (recording.failed) "Трек не пишется" else "Трек пишется"
+        return Notice(game.name, "$track · ${gps.short}", listOfNotNull(gps.sentence, recording.sentence).joinToString("\n"), vitals = null)
+    }
     val vitals = game.self?.vitals ?: Vitals.Alive
     val nearby = game.others.count { it.link != null }
     val details = listOfNotNull(
@@ -27,16 +31,8 @@ internal fun noticeOf(game: Game, radio: RadioStatus, gps: GpsStatus, recording:
             nearby == 0 -> "Никого на связи, подойдите к своим"
             else -> "На связи ${people(nearby)}, всего в отряде ${game.people.size}"
         },
-        when (gps) {
-            is GpsStatus.Searching -> "Ищем спутники, нужно открытое небо"
-            is GpsStatus.Found -> "${satellites(gps.satellites)}, точность ${gps.accuracy.roundToInt()} м"
-            GpsStatus.Off, GpsStatus.Denied -> gps.short
-        },
-        when {
-            recording.failed -> "Трек не пишется: нет места"
-            recording.on -> "Трек пишется"
-            else -> null
-        },
+        gps.sentence,
+        recording.sentence,
     )
     return Notice(game.name, summary(game.lockedOut, radio, gps, nearby), details.joinToString("\n"), vitals)
 }
@@ -65,6 +61,20 @@ private val RadioStatus.trouble: String
         RadioStatus.Denied -> "Bluetooth не разрешён"
         RadioStatus.Unsupported -> "Bluetooth не поддерживается"
         RadioStatus.Off, RadioStatus.Ready -> "Bluetooth выключен"
+    }
+
+private val GpsStatus.sentence: String
+    get() = when (this) {
+        is GpsStatus.Searching -> "Ищем спутники, нужно открытое небо"
+        is GpsStatus.Found -> "${satellites(satellites)}, точность ${accuracy.roundToInt()} м"
+        GpsStatus.Off, GpsStatus.Denied -> short
+    }
+
+private val Recording.sentence: String?
+    get() = when {
+        failed -> "Трек не пишется: нет места"
+        on -> "Трек пишется"
+        else -> null
     }
 
 private val GpsStatus.short: String

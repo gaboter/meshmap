@@ -147,9 +147,12 @@ public class DeviceSession(
         }
     }
 
-    /** Меняется, только когда меняется текст. В режиме «Только карта» уведомления нет. */
+    /**
+     * Меняется, только когда меняется текст. В режиме «Только карта» уведомление нужно, лишь пока пишется трек:
+     * без службы система отбирает GPS у свёрнутого приложения.
+     */
     private fun notices(): Flow<Notice?> = combine(snapshotFlow.filterNotNull(), radio, gps) { snapshot, radio, gps ->
-        snapshot.game?.takeUnless { it.solo }?.let { noticeOf(it, radio, gps, snapshot.recording) }
+        snapshot.game?.takeIf { !it.solo || snapshot.recording.on }?.let { noticeOf(it, radio, gps, snapshot.recording) }
     }.distinctUntilChanged()
 
     private suspend fun tick() {

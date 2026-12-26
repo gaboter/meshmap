@@ -7,6 +7,7 @@ import app.meshmap.engine.Recording
 import app.meshmap.engine.Vitals
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class NoticeTest {
     private val found = GpsStatus.Found(14, 5.2)
@@ -40,6 +41,14 @@ class NoticeTest {
         assertEquals("Bluetooth и GPS выключены", text(game(), RadioStatus.Off, GpsStatus.Off))
         assertEquals("Bluetooth и GPS не разрешены", text(game(), RadioStatus.Denied, GpsStatus.Denied))
         assertEquals("Bluetooth выключен · GPS не разрешён", text(game(), RadioStatus.Off, GpsStatus.Denied))
+    }
+
+    @Test
+    fun mapWithoutSquadTellsOnlyAboutTheTrack() {
+        val notice = noticeOf(game(0).copy(name = "", solo = true), RadioStatus.Off, found, Recording(on = true))
+        assertEquals("Трек пишется · 14 спутников", notice.text)
+        assertEquals("14 спутников, точность 5 м\nТрек пишется", notice.details)
+        assertNull(notice.vitals)
     }
 
     @Test

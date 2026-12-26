@@ -36,8 +36,10 @@ class StatusPlateTest {
     private val asked = mutableListOf<String>()
 
     private val controls = object : DeviceControls {
+        override var worksInBackground by mutableStateOf(true)
         override fun enableBluetooth() { asked += "Bluetooth" }
         override fun enableGps() { asked += "GPS" }
+        override fun allowBackground() { asked += "Фон" }
         override fun prepare(withBluetooth: Boolean) = Unit
     }
 
@@ -66,6 +68,21 @@ class StatusPlateTest {
         tap(FIRST)
         assertEquals(listOf("GPS"), asked)
         assertTrue(open)
+    }
+
+    @Test
+    fun `Работу в фоне просит, только когда GPS включён, и перестаёт, когда разрешили`() = screen {
+        controls.worksInBackground = false
+        state = state.copy(radio = RadioStatus.Ready)
+        tap(PLATE)
+        tap(FIRST)
+        state = state.copy(gps = GpsStatus.Searching(0))
+        frames()
+        tap(FIRST)
+        controls.worksInBackground = true
+        frames()
+        tap(FIRST)
+        assertEquals(listOf("GPS", "Фон"), asked)
     }
 
     private fun screen(check: suspend ImageComposeScene.() -> Unit) = runBlocking {
