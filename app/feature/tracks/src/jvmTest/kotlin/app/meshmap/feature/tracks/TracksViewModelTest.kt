@@ -14,8 +14,8 @@ import app.meshmap.engine.Place
 import app.meshmap.engine.Recording
 import app.meshmap.engine.Refusal
 import app.meshmap.engine.Snapshot
+import app.meshmap.engine.Track
 import app.meshmap.engine.TrackCard
-import app.meshmap.engine.TrackPoint
 import app.meshmap.files.PickedFile
 import app.meshmap.geo.Coverage
 import app.meshmap.geo.Drawing
@@ -129,6 +129,7 @@ private class FakeSession(start: Snapshot) : GameSession {
     override val radio = MutableStateFlow(RadioStatus.Ready)
     override val gps = MutableStateFlow<GpsStatus>(GpsStatus.Off)
     override val self = MutableStateFlow<SelfPlace?>(null)
+    override val heading = MutableStateFlow<Double?>(null)
     override val server = MutableStateFlow<ServerStatus?>(null)
     override suspend fun request(command: Event.Command): Refusal? {
         if (command is Event.DeleteTrack) {
@@ -137,13 +138,13 @@ private class FakeSession(start: Snapshot) : GameSession {
         requests.send(command)
         return null
     }
-    override suspend fun track(id: Long): List<TrackPoint> = emptyList()
+    override suspend fun track(id: Long): Track = Track(emptyList(), emptyList())
     override suspend fun picture(id: String): ByteArray? = null
     override suspend fun readCode(code: String): CodeContent? = null
     override suspend fun connectServer(link: String): ServerRefusal? = null
     override fun retryServer() = Unit
     override fun turnOff() = Unit
-    override fun setMapVisible(visible: Boolean) = Unit
+    override fun setCompassEnabled(enabled: Boolean) = Unit
     override fun refreshDevices() = Unit
 }
 

@@ -60,7 +60,7 @@ public fun PlayersScreen(game: Game, onRemove: (Player) -> Unit, onBack: () -> U
     }
     removing?.let { player ->
         Dialog(
-            title = "Исключить ${player.name}?",
+            title = "Исключить «${player.name}»?",
             text = "Код отряда сменится. Остальным новый придёт сам, сканировать заново не нужно.",
             confirm = "Исключить",
             onConfirm = { onRemove(player); removing = null },

@@ -2,14 +2,13 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use meshmap_engine::{GameSnapshot, LinkState, MarkerSnapshot, Place, PlayerSnapshot, TrailSnapshot, VitalsType};
+use meshmap_engine::{GameSnapshot, LinkState, MarkerSnapshot, PaintType, Place, PlayerSnapshot, TrailSnapshot, VitalsSnapshot};
 use qrcode::{Color, EcLevel, QrCode};
 use serde::Serialize;
 use tokio::sync::watch;
 use tokio::time::{interval, sleep};
 
 use crate::app::{App, Reach, DEFAULT_CALLSIGN};
-use crate::phones::Came;
 use crate::clock::unix_ms;
 use crate::system::computer_name;
 
@@ -82,9 +81,8 @@ enum Way {
 struct PlayerView<'a> {
     id: u32,
     callsign: Option<&'a str>,
-    /// Номер в общей с телефоном палитре.
-    color: u8,
-    vitals: VitalsType,
+    color: PaintType,
+    vitals: &'a VitalsSnapshot,
     vitals_since: Option<u64>,
     place: Option<Place>,
     heading: Option<f64>,
@@ -113,8 +111,6 @@ struct ServerView {
     local_address: Option<String>,
     link: Option<String>,
     reach: Reach,
-    /// Хоть один телефон уже подключался.
-    had_phones: bool,
     qr: Option<Arc<QrView>>,
     link_changed: bool,
     keep_awake: bool,
@@ -220,7 +216,7 @@ impl Board {
                 id: player.id,
                 callsign: player.callsign.as_deref(),
                 color: player.color,
-                vitals: player.vitals,
+                vitals: &player.vitals,
                 vitals_since: player.vitals_since,
                 place: player.place,
                 heading: player.heading,
@@ -261,7 +257,6 @@ impl Board {
             qr: link.as_deref().and_then(|link| self.qr(link)),
             link,
             reach: app.reach(),
-            had_phones: app.phones.came() != Came::default(),
             link_changed: app.link_changed(),
             keep_awake: settings.keep_awake,
             autostart: app.autostart.is_on(),

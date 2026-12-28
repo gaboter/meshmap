@@ -83,7 +83,7 @@ class RustEngineTest {
         val now = System.currentTimeMillis()
         fox.send(Event.LinkRssi(link = 1, rssi = -50))
         fox.send(Event.Fix(1.0, 2.0, heading = 90.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = now))
-        fox.send(Event.SetVitals(Vitals.Wounded))
+        fox.send(Event.SetVitals(Vitals.WOUNDED))
         fox.send(Event.PlaceMarker(1.001, 2.001, MarkerKind.Sniper, lifetimeSecs = 900))
         raven.send(Event.WatchTrail(fox.game.me, on = true))
         run(20, raven, fox)
@@ -104,9 +104,35 @@ class RustEngineTest {
         run(10, raven, fox)
         assertTrue(raven.game.markers.isEmpty())
 
-        fox.send(Event.SetColor(12))
+        val violet = Paint.Own(0x7A5CFF)
+        fox.send(Event.SetColor(violet))
         run(10, raven, fox)
-        assertEquals(12, raven.game.others.single().color)
+        assertEquals(violet, raven.game.others.single().color)
+    }
+
+    @Test
+    fun `buttons are changed here and seen by the neighbour`() {
+        val raven = Phone("Ворон")
+        val fox = Phone("Лис")
+        val standard = listOf(Vitals.Alive, Vitals.Wounded, Vitals.Dead)
+        assertEquals(standard, fox.engine.snapshot().buttons)
+        raven.send(Event.CreateSquad("Северный", durationSecs = 86_400))
+        fox.send(Event.JoinSquad(raven.game.code))
+        link(raven, fox)
+
+        val rest = Vitals(3, "Отдых", sign = 1, Paint.Own(0x7A5CFF))
+        fox.send(Event.PutButton(id = null, rest.title, rest.sign, rest.paint))
+        fox.send(Event.SetVitals(rest.id))
+        run(20, raven, fox)
+        assertEquals(rest, raven.game.others.single().vitals)
+
+        fox.send(Event.RemoveButton(rest.id))
+        fox.send(Event.RemoveButton(Vitals.WOUNDED))
+        run(20, raven, fox)
+        assertEquals(Vitals.Alive, raven.game.others.single().vitals)
+        assertEquals(listOf(Vitals.Wounded), fox.engine.snapshot().removedButtons)
+        fox.send(Event.RestoreButton(Vitals.WOUNDED))
+        assertEquals(standard, fox.engine.snapshot().buttons)
     }
 
     @Test
@@ -185,11 +211,11 @@ class RustEngineTest {
         phone.send(Event.OpenSolo)
         phone.send(Event.RecordTrack(on = true))
         phone.send(Event.Fix(1.0, 2.0, heading = 0.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = null))
-        phone.send(Event.SetVitals(Vitals.Wounded))
+        phone.send(Event.SetVitals(Vitals.WOUNDED))
         assertNotNull(phone.engine.snapshot().recording.startedAt)
         phone.send(Event.LeaveGame)
         val track = phone.engine.snapshot().tracks.single()
-        assertEquals(1.0, phone.engine.track(track.id).single().place.lat)
+        assertEquals(1.0, phone.engine.track(track.id).points.single().place.lat)
         phone.send(Event.WatchTrails(on = true))
         phone.send(Event.DeleteTrack(track.id))
         assertTrue(phone.engine.snapshot().tracks.isEmpty())

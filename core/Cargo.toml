@@ -3,7 +3,7 @@ resolver = "2"
 members = ["proto", "crypto", "state", "mesh", "share", "store", "engine", "ffi", "server"]
 
 [workspace.package]
-version = "0.3.4"
+version = "1.0.0"
 edition = "2021"
 publish = false
 

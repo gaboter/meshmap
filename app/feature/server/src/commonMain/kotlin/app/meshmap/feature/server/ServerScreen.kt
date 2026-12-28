@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.meshmap.design.Dialog
 import app.meshmap.design.Glyph
+import app.meshmap.design.Header
 import app.meshmap.design.Input
 import app.meshmap.design.Label
 import app.meshmap.design.ListRow
@@ -26,12 +27,13 @@ import app.meshmap.design.ServerRow
 import app.meshmap.design.Size
 import app.meshmap.design.Space
 import app.meshmap.design.Spinner
+import app.meshmap.design.SplitScreen
 import app.meshmap.design.SwitchRow
 import app.meshmap.design.WideButton
 import app.meshmap.design.formatAge
 import app.meshmap.design.formatSize
 import app.meshmap.design.isConnecting
-import app.meshmap.design.plural
+import app.meshmap.design.isLandscape
 import app.meshmap.design.raised
 import app.meshmap.design.rememberClock
 import app.meshmap.design.silentSince
@@ -56,14 +58,19 @@ public fun ServerScreen(
     onBack: () -> Unit,
 ) {
     val server = game.server
-    Screen("Сервер", onBack) {
-        ScrollColumn {
+    val content = @Composable {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
             when {
                 connecting != null -> ListRow("Подключаем к «$connecting»", note = "Обычно это несколько секунд", trailing = { Spinner() })
                 server != null -> if (status != null) Connected(game, server, status, onScan, onShare, onRetry, onDisconnect)
                 else -> NotConnected(onScan, onConnect)
             }
         }
+    }
+    if (isLandscape()) {
+        SplitScreen(side = { Header("Сервер", onBack) }) { Column { ScrollColumn { content() } } }
+    } else {
+        Screen("Сервер", onBack) { ScrollColumn { content() } }
     }
 }
 
@@ -78,8 +85,8 @@ private fun NotConnected(onScan: () -> Unit, onConnect: (String) -> Unit) {
     Input(link, { link = it }, hint = "Вставьте ссылку", onDone = connect, link = true)
     WideButton("Подключиться", connect, Tall, Glyph.Link, primary = ready, enabled = ready)
     Note(
-        "Код и ссылка есть в meshmap на компьютере. Если он далеко, ссылку можно прислать в любом мессенджере. " +
-            "Компьютер увидит карту, игроков и метки. Подключиться достаточно одному, остальной отряд получит сервер через Bluetooth.",
+        "Код и ссылка есть в meshmap на компьютере. Если он далеко, включите на нём доступ через интернет. " +
+            "Компьютер увидит карту, игроков и метки. Подключиться достаточно одному, остальные получат адрес по Bluetooth.",
     )
 }
 
@@ -101,8 +108,8 @@ private fun Connected(
     when {
         lost -> {
             Indicators(
-                "Был на связи" to if (status.phase == Phase.Connecting) "пока ни разу" else formatAge(now - status.silentSince),
-                "Ждут отправки" to plural(server.waiting.toLong(), "запись", "записи", "записей"),
+                "Связь была" to if (status.phase == Phase.Connecting) "пока ни разу" else formatAge(now - status.silentSince),
+                "Не отправлено" to server.waiting.toString(),
             )
             Note("Bluetooth работает как обычно. Телефон сам пробует подключиться каждые полминуты и потом отправит всё, что накопилось.")
             WideButton(if (status.trying) "Подключаемся" else "Подключиться ещё раз", onRetry, Tall, Glyph.Refresh, primary = true, enabled = !status.trying)
@@ -114,7 +121,7 @@ private fun Connected(
                 "Связь" to if (status.local) "Wi-Fi" else "Интернет",
                 "Отправлено" to formatSize(status.sentBytes),
                 "Принято" to formatSize(status.receivedBytes),
-                "Последний обмен" to formatAge(now - (status.exchangedAt ?: status.since)),
+                "Связь была" to formatAge(now - (status.exchangedAt ?: status.since)),
             )
             Sharing(game, server, status, onShare)
         }
@@ -139,7 +146,7 @@ private fun Sharing(game: Game, server: Server, status: ServerStatus, onShare: (
     val online = people.count { it.id in status.phones }
     val connected = "${if (online == 1) "Подключён" else "Подключены"} $online из ${people.size}"
     if (!server.shared || server.sharedBy == game.me || game.isCaptain) {
-        SwitchRow("Раздавать отряду", server.shared, onShare, note = connected.takeIf { server.shared })
+        SwitchRow("Подключать всех", server.shared, onShare, note = connected.takeIf { server.shared })
     } else {
         val author = people.find { it.id == server.sharedBy }?.callsign?.ifBlank { null }
         ListRow(if (author == null) "Сервер раздан отряду" else "Сервер раздаёт $author", note = connected)

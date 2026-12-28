@@ -90,6 +90,12 @@ impl Tunnel {
         self.now.lock().unwrap().running.is_some()
     }
 
+    /// Включён, но внешнего адреса пока нет.
+    pub fn is_rising(&self) -> bool {
+        let now = self.now.lock().unwrap();
+        now.running.is_some() && now.address.is_none() && now.phase != Phase::BadKey
+    }
+
     /// Адрес, который уже проверен снаружи.
     pub fn address(&self) -> Option<String> {
         self.now.lock().unwrap().address.clone()

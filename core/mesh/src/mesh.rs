@@ -255,7 +255,8 @@ fn sends(link: LinkId, packets: Vec<Vec<u8>>) -> impl Iterator<Item = Output> {
 #[cfg(test)]
 mod tests {
     use meshmap_crypto::{Identity, Invite};
-    use meshmap_proto::{Status, Vitals};
+    use meshmap_proto::{Paint, Profile, Status, VitalsId};
+    use meshmap_state::KeyNews;
 
     use super::*;
 
@@ -288,7 +289,7 @@ mod tests {
         let (friend, stranger) = (people[1].id(), people[2].id());
         let [me, known, _] = people;
         let mut world = World::new(&invite, me);
-        let status = Status { vitals: Vitals::Alive, since: stamp };
+        let status = Status { vitals: VitalsId::ALIVE, since: stamp };
         world.publish_status(status, stamp);
         world.merge(World::new(&invite, known).publish_status(status, stamp), stamp);
 
@@ -306,5 +307,71 @@ mod tests {
         assert_eq!(seen(0), Some(friend));
         assert_eq!(seen(REGULAR_LINKS as u32), Some(stranger));
         assert_eq!(seen(MAX_LINKS as u32), None);
+    }
+
+    /// Одной записью такой код не прошёл бы никогда: она больше самого большого кадра.
+    #[test]
+    fn code_of_a_big_squad_comes_quickly() {
+        const CROWD: u32 = 1_000;
+        const PACKET_MS: Millis = 50;
+        let stamp = Stamp::from_secs(100);
+        let people = [1, 2].map(|secret| Identity::from_secret(&[secret; 32]));
+        let invite = Invite::first([9; 32], people[0].public_key(), 1_766_600_000, 3_600, "тест".into());
+        let introduce = |identity: Identity| {
+            let mut world = World::new(&invite, identity);
+            let public_key = world.my_public_key();
+            let profile =
+                Profile { public_key, joined: stamp, left: false, server: false, callsign: String::new(), paint: Paint::Ready(0) };
+            let record = world.publish_profile(profile, stamp);
+            (world, record)
+        };
+        let [(mut captain, card), (mut friend, friend_card)] = people.map(introduce);
+        friend.merge(card, stamp);
+        captain.merge(friend_card, stamp);
+        for index in 0..CROWD {
+            let mut secret = [7; 32];
+            secret[..4].copy_from_slice(&index.to_be_bytes());
+            captain.merge(introduce(Identity::from_secret(&secret)).1, stamp);
+        }
+
+        let mut worlds = [captain, friend];
+        let mut meshes = [Mesh::default(), Mesh::default()];
+        let mut air: [std::collections::VecDeque<Vec<u8>>; 2] = Default::default();
+        let mut now = 1_000;
+        worlds[0].change_code(&[], stamp);
+        let link = LinkId(1);
+        for (side, outgoing) in [(0, true), (1, false)] {
+            let out = meshes[side].link_up(link, LinkKind::Bluetooth { outgoing }, 512, &worlds[side], now);
+            air[side].extend(out.into_iter().filter_map(packet_of));
+        }
+        // За шаг проходит по одному пакету в каждую сторону.
+        while !matches!(worlds[1].key_news(stamp), KeyNews::Fresh { .. }) {
+            now += PACKET_MS;
+            assert!(now < 11_000, "код идёт слишком долго");
+            for side in 0..2 {
+                let mut out = Vec::new();
+                if let Some(packet) = air[1 - side].pop_front() {
+                    out = meshes[side].packet(link, &packet, &worlds[side], now);
+                }
+                for output in &out {
+                    if let Output::Received { records, .. } = output {
+                        records.iter().for_each(|record| {
+                            worlds[side].merge(record.clone(), stamp);
+                        });
+                    }
+                }
+                out.extend(meshes[side].tick(&worlds[side], now));
+                out.extend(meshes[side].pump(&worlds[side], now));
+                air[side].extend(out.into_iter().filter_map(packet_of));
+            }
+        }
+        println!("код дошёл за {} мс", now - 1_000);
+    }
+
+    fn packet_of(output: Output) -> Option<Vec<u8>> {
+        match output {
+            Output::Send { packet, .. } => Some(packet),
+            _ => None,
+        }
     }
 }

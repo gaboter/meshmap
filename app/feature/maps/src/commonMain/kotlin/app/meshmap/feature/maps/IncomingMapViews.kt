@@ -1,9 +1,13 @@
 package app.meshmap.feature.maps
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import app.meshmap.atlas.IncomingMap
 import app.meshmap.atlas.IncomingState
 import app.meshmap.atlas.MapQuestion
@@ -12,7 +16,8 @@ import app.meshmap.design.IconButton
 import app.meshmap.design.Label
 import app.meshmap.design.ListRow
 import app.meshmap.design.MeshmapTheme
-import app.meshmap.design.ProgressRow
+import app.meshmap.design.ProgressStrip
+import app.meshmap.design.Radius
 import app.meshmap.design.SheetDialog
 import app.meshmap.design.SheetHeader
 import app.meshmap.design.Space
@@ -29,13 +34,26 @@ import app.meshmap.map.progress
 internal fun IncomingRow(map: IncomingMap, model: MapsViewModel, swiped: SwipedRow) {
     when (map.state) {
         is IncomingState.Loading, IncomingState.Queued, IncomingState.NoLink ->
-            ProgressRow(map.name, map.downloadNote.orEmpty(), map.progress, { model.cancel(map) })
+            LoadingRow(map.name, map.downloadNote.orEmpty(), map.progress, { model.cancel(map) })
         IncomingState.Offered -> {
             val from = if (map.onServer) "Есть на сервере" else "Предлагает боец"
             DownloadRow(map, "$from, ${formatSize(map.bytes)}", "Скачать", model, swiped)
         }
-        IncomingState.Failed -> DownloadRow(map, "Не докачалась. Продолжить", "Продолжить", model, swiped)
-        IncomingState.NoSpace -> DownloadRow(map, "Не хватает места на телефоне. Продолжить", "Продолжить", model, swiped)
+        IncomingState.Failed -> DownloadRow(map, "Не докачалась", "Продолжить", model, swiped)
+        IncomingState.NoSpace -> DownloadRow(map, "Нет места на телефоне", "Продолжить", model, swiped)
+    }
+}
+
+/** Карта, которая качается или готовится. Крестик отменяет. */
+@Composable
+internal fun LoadingRow(name: String, note: String, progress: Float, onCancel: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(Radius.control))) {
+        ListRow(
+            name, note = note, padding = PaddingValues(Space.s),
+            leading = { MapThumbnail(path = null, Glyph.Map) },
+            trailing = { IconButton(Glyph.Close, "Отменить", onCancel, color = MeshmapTheme.colors.panel) },
+        )
+        ProgressStrip(progress, Modifier.align(Alignment.BottomStart))
     }
 }
 
@@ -63,8 +81,8 @@ public fun MapQuestionDialog(question: MapQuestion, onDownload: () -> Unit, onDe
             SheetHeader(question.title, onPostpone, Modifier.padding(bottom = Space.m), note) { MapThumbnail(path = null, Glyph.Map) }
         },
     ) {
-        val text = if (question.fromServer) "Скачается с сервера отряда." else "По Bluetooth это может занять много времени. Пока карта качается, оставайтесь рядом."
-        Label("$text Ход загрузки будет виден на карте.", color = MeshmapTheme.colors.textSecondary, maxLines = 6)
+        val text = if (question.fromServer) "Скачается с сервера отряда." else "По Bluetooth это долго, оставайтесь рядом."
+        Label("$text Ход загрузки виден в «Моих картах».", color = MeshmapTheme.colors.textSecondary, maxLines = 6)
         WideButton("Скачать", onDownload, Modifier.padding(top = Space.l), Glyph.Download, primary = true)
         WideButton("Отклонить", onDecline, Modifier.padding(top = Space.s))
     }

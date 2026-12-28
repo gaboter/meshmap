@@ -1,7 +1,10 @@
 package app.meshmap.preview
 
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Canvas
+import app.meshmap.design.UnitColor
+import app.meshmap.design.VitalsSign
+import app.meshmap.engine.Paint
+import app.meshmap.engine.Track
 import app.meshmap.markers.Choice
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -52,7 +55,6 @@ import app.meshmap.geo.TileSource
 import app.meshmap.markers.MarkerKit
 import app.meshmap.markers.MarkerKits
 import app.meshmap.markers.SharedMarker
-import app.meshmap.preferences.UnitColor
 import app.meshmap.session.GameSession
 import app.meshmap.session.GpsStatus
 import app.meshmap.server.ServerStatus
@@ -70,24 +72,36 @@ class FakeSession(
     snapshot: Snapshot,
     radio: RadioStatus = RadioStatus.Ready,
     gps: GpsStatus = GpsStatus.Found(satellites = 14, accuracy = 5.0),
-    self: SelfPlace? = SelfPlace(HOME, 5.0, heading = 40.0, course = 40.0, live = true),
+    self: SelfPlace? = SelfPlace(HOME, 5.0, course = 40.0, live = true),
     server: ServerStatus? = null,
 ) : GameSession {
     override val snapshot: StateFlow<Snapshot?> = MutableStateFlow(snapshot)
     override val radio: StateFlow<RadioStatus> = MutableStateFlow(radio)
     override val gps: StateFlow<GpsStatus> = MutableStateFlow(gps)
     override val self: StateFlow<SelfPlace?> = MutableStateFlow(self)
+    override val heading = MutableStateFlow<Double?>(40.0)
+
+    /** Просил ли экран включить компас. */
+    var compass = false
+        private set
+
     override val server: StateFlow<ServerStatus?> = MutableStateFlow(server)
     override suspend fun request(command: Event.Command): Refusal? = null
-    override suspend fun track(id: Long): List<TrackPoint> = trackPoints
+    override suspend fun track(id: Long): Track = track
     override suspend fun picture(id: String): ByteArray = samplePicture
     override suspend fun readCode(code: String): CodeContent? = null
     override suspend fun connectServer(link: String): ServerRefusal? = null
     override fun retryServer() = Unit
     override fun turnOff() = Unit
-    override fun setMapVisible(visible: Boolean) = Unit
+    override fun setCompassEnabled(enabled: Boolean) {
+        compass = enabled
+    }
+
     override fun refreshDevices() = Unit
 }
+
+/** Что показало бы ядро. */
+fun snapshot(game: Game?, buttons: List<Vitals> = standard) = Snapshot("Ворон", buttons, game = game)
 
 class MemoryStore : DataStore<Preferences> {
     override val data = MutableStateFlow(emptyPreferences())
@@ -108,23 +122,35 @@ private val soon = now + 10 * MINUTE
 
 internal fun at(east: Int, north: Int) = Place(HOME.lat + north * METER, HOME.lon + east * METER)
 
+val standard = listOf(Vitals.Alive, Vitals.Wounded, Vitals.Dead)
+val rest = Vitals(3, "Отдых", VitalsSign.Tent.ordinal, UnitColor.Brown.paint)
+
+/** Три обычные кнопки состояния и свои. */
+val manyButtons = standard + listOf(
+    rest,
+    Vitals(4, "На базе", VitalsSign.Home.ordinal, UnitColor.Blue.paint),
+    Vitals(5, "За водой", VitalsSign.Drop.ordinal, UnitColor.Azure.paint),
+    Vitals(6, "Ремонт", VitalsSign.Key.ordinal, UnitColor.Yellow.paint),
+    Vitals(7, "Нет заряда", VitalsSign.Battery.ordinal, UnitColor.Pink.paint),
+)
+
 private val squad = listOf(
     Player(ME, "Ворон", vitals = Vitals.Alive, place = HOME, heading = 40.0, placeAt = soon, lastHeard = now),
-    Player(2, "Кедр", color = 1, vitals = Vitals.Alive, place = at(-160, 210), heading = 90.0, placeAt = soon, lastHeard = now, link = LinkState.Good,
-        trailOn = true, trail = listOf(TrailPiece(Vitals.Alive, listOf(at(-300, 60), at(-240, 90), at(-200, 180), at(-160, 210))))),
-    Player(3, "Лис", color = 10, vitals = Vitals.Wounded, vitalsSince = now - 4 * MINUTE, place = at(120, 260), heading = 0.0, placeAt = soon,
+    Player(2, "Кедр", color = UnitColor.Pink.paint, vitals = Vitals.Alive, place = at(-160, 210), heading = 90.0, placeAt = soon, lastHeard = now, link = LinkState.Good,
+        trailOn = true, trail = listOf(TrailPiece(Vitals.ALIVE, points = listOf(at(-300, 60), at(-240, 90), at(-200, 180), at(-160, 210))))),
+    Player(3, "Лис", color = UnitColor.Azure.paint, vitals = Vitals.Wounded, vitalsSince = now - 4 * MINUTE, place = at(120, 260), heading = 0.0, placeAt = soon,
         lastHeard = now, link = LinkState.Weak),
-    Player(4, "Бор", color = 5, vitals = Vitals.Dead, vitalsSince = now - 11 * MINUTE, place = at(-90, -150), heading = 0.0, placeAt = soon,
+    Player(4, "Бор", color = UnitColor.Violet.paint, vitals = Vitals.Dead, vitalsSince = now - 11 * MINUTE, place = at(-90, -150), heading = 0.0, placeAt = soon,
         lastHeard = now - MINUTE),
-    Player(5, "Гром", color = 14, vitals = Vitals.Alive, place = at(210, -60), heading = 200.0, placeAt = now - 9 * MINUTE, lastHeard = now - 9 * MINUTE),
-    Player(6, "Очень длинный позывной", color = 3, vitals = Vitals.Alive, place = at(60, 420), heading = null, placeAt = soon, lastHeard = now),
+    Player(5, "Гром", color = UnitColor.Blue.paint, vitals = Vitals.Alive, place = at(210, -60), heading = 200.0, placeAt = now - 9 * MINUTE, lastHeard = now - 9 * MINUTE),
+    Player(6, "Очень длинный позывной", color = Paint.Own(0x7E9A2A), vitals = rest, vitalsSince = now - 4 * MINUTE, place = at(60, 420), heading = null, placeAt = soon, lastHeard = now),
     Player(7, null, vitals = Vitals.Alive, lastHeard = now - 65 * MINUTE),
 )
 
 private val markers = listOf(
-    Marker(ME, 0, MarkerKind.Rally, null, null, at(20, 130), "Ворон", now - 2 * MINUTE, now - 2 * MINUTE, now + 9 * MINUTE),
-    Marker(3, 1, null, "Штаб", "sample", at(170, 100), "Лис", now - MINUTE, now - MINUTE, now + 14 * MINUTE),
-    Marker(2, 0, MarkerKind.Mortar, null, null, at(-200, -40), "Кедр", now - 14 * MINUTE, now - 14 * MINUTE, now + MINUTE),
+    Marker(ME, 0, MarkerKind.Rally, null, null, at(20, 130), "Ворон", now + 9 * MINUTE),
+    Marker(3, 1, null, "Штаб", "sample", at(170, 100), "Лис", now + 14 * MINUTE),
+    Marker(2, 0, MarkerKind.Mortar, null, null, at(-200, -40), "Кедр", now + MINUTE),
 )
 
 private const val CODE = "MM1:Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6"
@@ -135,7 +161,7 @@ val crowd = game.copy(
     name = "Сводный отряд быстрого реагирования номер семь",
     captain = 20,
     players = squad + (8L..40L).map {
-        Player(it, "Боец $it", it.toInt(), vitals = Vitals.entries[(it % 3).toInt()], vitalsSince = now,
+        Player(it, "Боец $it", Paint.Ready(it.toInt()), vitals = standard[(it % 3).toInt()], vitalsSince = now,
             place = at((it * 17 % 300 - 150).toInt(), (it * 41 % 600 - 300).toInt()), heading = it * 30.0, placeAt = soon, lastHeard = now,
             link = LinkState.Good.takeIf { _ -> it % 4 == 0L })
     },
@@ -146,10 +172,10 @@ val palette = game.copy(
     players = squad.take(1) + UnitColor.entries.map { color ->
         val turn = color.ordinal * 24.0
         val far = 45 + color.ordinal % 3 * 85
-        Player(100L + color.ordinal, color.title, color.ordinal, vitals = Vitals.Alive, heading = turn.takeIf { color.ordinal % 5 != 4 },
+        Player(100L + color.ordinal, color.title, color.paint, vitals = Vitals.Alive, heading = turn.takeIf { color.ordinal % 5 != 4 },
             place = at((sin(Math.toRadians(turn)) * far).toInt(), (cos(Math.toRadians(turn)) * far).toInt()),
             placeAt = if (color.ordinal % 7 == 6) now - 9 * MINUTE else soon, lastHeard = now,
-            trailOn = true, trail = listOf(TrailPiece(Vitals.Alive, listOf(at((sin(Math.toRadians(turn)) * far * 1.4).toInt(), (cos(Math.toRadians(turn)) * far * 1.4).toInt())))))
+            trailOn = true, trail = listOf(TrailPiece(Vitals.ALIVE, points = listOf(at((sin(Math.toRadians(turn)) * far * 1.4).toInt(), (cos(Math.toRadians(turn)) * far * 1.4).toInt())))))
     },
     markers = emptyList(),
 )
@@ -182,7 +208,7 @@ object FakeKits : MarkerKits {
 val samplePicture: ByteArray by lazy {
     val image = ImageBitmap(400, 280)
     val canvas = Canvas(image)
-    fun paint(color: Long) = Paint().apply { this.color = Color(color) }
+    fun paint(color: Long) = androidx.compose.ui.graphics.Paint().apply { this.color = Color(color) }
     canvas.drawRect(0f, 0f, 400f, 280f, paint(0xFF8A9A5B))
     canvas.drawCircle(Offset(320f, 80f), 60f, paint(0xFF7FA3B5))
     canvas.drawRect(120f, 0f, 134f, 280f, paint(0xFFC99C66))
@@ -270,12 +296,13 @@ val tracks = listOf(3 * 60 + 10, 5 * 60 + 48, 86).mapIndexed { index, minutes ->
     TrackCard(index + 1L, 10, start, start + minutes * MINUTE, 7_400.0 + index * 1_300)
 }
 
-/** Прогулка с ранением и смертью посередине. */
-val trackPoints: List<TrackPoint> = (0..120).map { step ->
+/** Прогулка с ранением, смертью и отдыхом. */
+val track = Track(looks = listOf(Vitals.Alive, Vitals.Wounded, Vitals.Dead, rest), points = (0..120).map { step ->
     val vitals = when (step) {
-        in 52..62 -> Vitals.Wounded
-        in 63..85 -> Vitals.Dead
-        else -> Vitals.Alive
+        in 52..62 -> Vitals.WOUNDED
+        in 63..85 -> Vitals.DEAD
+        in 100..110 -> rest.id
+        else -> Vitals.ALIVE
     }
     TrackPoint(tracks[0].startedAt + step * 95_000L, at((sin(step / 18.0) * 260).toInt(), step * 7 - 400), vitals)
-}
+})

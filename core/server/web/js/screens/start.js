@@ -22,7 +22,7 @@ export function Start() {
 const HaveSquad = () =>
   h('section', { class: 'card', key: 'have' },
     h('h2', null, 'Отряд уже есть'),
-    state.server.reach !== 'onlyHere' && h('p', null, 'Наведите на код телефон любого игрока или пришлите ему ссылку.'),
+    state.server.reach !== 'onlyHere' && h('p', null, 'На телефоне игрока откройте Настройки → Отряд → Сервер или пришлите ему ссылку.'),
     Invitation(280))
 
 const Choice = () =>
@@ -34,7 +34,7 @@ const Choice = () =>
     Button('Только карта', 'map', () => enter('solo', {}, 'maps')))
 
 /** После входа открывается сервер с кодом, а для одной карты сразу карты. */
-export async function enter(way, what, tab = 'server') {
+async function enter(way, what, tab = 'server') {
   change({ busy: true })
   if (await wish(post(`/api/squad/${way}`, what))) change({ start: null, tab, page: null, selected: null, search: '' })
   change({ busy: false })

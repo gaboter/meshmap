@@ -33,7 +33,7 @@ pub fn read(bytes: Vec<u8>) -> Result<Picture> {
     limits.max_alloc = Some(MAX_MEMORY);
     reader.limits(limits);
     let picture = reader.decode().map_err(|error| match error {
-        image::ImageError::Limits(_) => NotAMap::new("Картинка слишком большая."),
+        image::ImageError::Limits(_) => NotAMap::new("Картинка слишком большая"),
         _ => not_a_picture(),
     })?;
     let thumbnail = encode(&picture.thumbnail(THUMBNAIL, THUMBNAIL), ImageFormat::Png)?;
@@ -47,6 +47,6 @@ pub fn read(bytes: Vec<u8>) -> Result<Picture> {
 
 fn encode(picture: &DynamicImage, format: ImageFormat) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
-    picture.write_to(&mut out, format).map_err(|_| NotAMap::new("Картинка не уменьшилась."))?;
+    picture.write_to(&mut out, format).map_err(|_| NotAMap::new("Картинка не уменьшилась"))?;
     Ok(out.into_inner())
 }

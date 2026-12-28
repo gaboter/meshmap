@@ -192,7 +192,7 @@ fn read_game(row: &Row) -> rusqlite::Result<StoredGame> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use meshmap_proto::{GeoPoint, Vitals};
+    use meshmap_proto::{GeoPoint, VitalsId};
 
     #[test]
     fn game_disappears_with_its_cells() {
@@ -205,7 +205,7 @@ mod tests {
         };
         store.save_cells(game, [&record]).unwrap();
         let track = store.add_track(game, 1_000).unwrap();
-        let point = TrackPoint { at: 2_000, point: GeoPoint { lat: 60.0, lon: 30.0 }, vitals: Vitals::Dead };
+        let point = TrackPoint { at: 2_000, point: GeoPoint { lat: 60.0, lon: 30.0 }, vitals: VitalsId::DEAD };
         store.extend_track(track, &[point], 12.0).unwrap();
         assert_eq!(store.cells(game).unwrap(), [record]);
         store.delete_game(game).unwrap();

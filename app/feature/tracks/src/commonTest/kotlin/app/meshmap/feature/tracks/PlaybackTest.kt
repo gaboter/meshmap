@@ -2,6 +2,7 @@ package app.meshmap.feature.tracks
 
 import androidx.compose.ui.graphics.Color
 import app.meshmap.engine.Place
+import app.meshmap.engine.Track
 import app.meshmap.engine.TrackPoint
 import app.meshmap.engine.Vitals
 import kotlin.math.roundToInt
@@ -10,9 +11,11 @@ import kotlin.test.assertEquals
 
 class PlaybackTest {
 
-    private fun point(at: Long, north: Double, vitals: Vitals = Vitals.Alive) = TrackPoint(at, Place(north, 0.0), vitals)
+    private fun point(at: Long, north: Double, vitals: Vitals = Vitals.Alive) = TrackPoint(at, Place(north, 0.0), vitals.id)
 
-    private val playback = Playback(
+    private fun playback(points: List<TrackPoint>) = Playback(Track(listOf(Vitals.Alive, Vitals.Wounded), points))
+
+    private val playback = playback(
         listOf(point(0, 0.0), point(10, 1.0), point(20, 2.0, Vitals.Wounded), point(30, 3.0, Vitals.Wounded), point(40, 4.0)),
     )
 
@@ -42,7 +45,7 @@ class PlaybackTest {
     /** Каждый шаг того цвета, каким я был, когда его сделал. Ранение красит только следующие. */
     @Test
     fun new_vitals_do_not_repaint_the_past() {
-        val colors = mapOf(Vitals.Alive to Color.Blue, Vitals.Wounded to Color.Yellow, Vitals.Dead to Color.Red)
+        val colors = mapOf(Vitals.Alive to Color.Blue, Vitals.Wounded to Color.Yellow)
         fun passed(time: Long) = playback.trails(time, colors::getValue).filter { it.color.alpha == 1f }
             .map { trail -> trail.color to trail.segments.single().map { it.lat } }
 
@@ -54,6 +57,6 @@ class PlaybackTest {
     @Test
     fun short_wound_is_kept_on_a_long_track() {
         val long = List(5_001) { index -> point(index.toLong(), index / 1000.0, if (index == 1_000) Vitals.Wounded else Vitals.Alive) }
-        assertEquals(listOf(Vitals.Alive, Vitals.Wounded, Vitals.Alive), Playback(long).stretches.map { it.vitals })
+        assertEquals(listOf(Vitals.Alive, Vitals.Wounded, Vitals.Alive), playback(long).stretches.map { it.vitals })
     }
 }

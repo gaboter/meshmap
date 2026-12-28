@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** Поиск мест на сервере Nominatim. Его правила разрешают не больше одного запроса в секунду. */
-public class OpenStreetMapSearch(private val server: String = "https://nominatim.openstreetmap.org") : PlaceSearch {
+public class OpenStreetMapSearch(private val version: String, private val server: String = "https://nominatim.openstreetmap.org") : PlaceSearch {
 
     @Serializable
     private data class Answer(
@@ -50,7 +50,7 @@ public class OpenStreetMapSearch(private val server: String = "https://nominatim
     private fun ask(query: String): SearchResult {
         val address = "$server/search?format=jsonv2&addressdetails=1&limit=10&accept-language=ru&q=" + URLEncoder.encode(query, "UTF-8")
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.setRequestProperty("User-Agent", USER_AGENT)
+        connection.setRequestProperty("User-Agent", "meshmap/$version")
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
         try {
@@ -77,6 +77,5 @@ public class OpenStreetMapSearch(private val server: String = "https://nominatim
     private companion object {
         const val PAUSE_MS = 1_000L
         const val TIMEOUT_MS = 15_000
-        const val USER_AGENT = "meshmap/0.1"
     }
 }

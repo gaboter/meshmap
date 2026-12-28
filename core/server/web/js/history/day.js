@@ -1,7 +1,9 @@
 // День истории: точки и смены состояния всех игроков. Как лежат числа, описано в history/day.rs.
 import { ask } from '../lib/api.js'
+import { colorOf } from '../lib/colors.js'
 import { metersAt, planeX, planeY } from '../lib/geo.js'
 import { GAP, Track } from '../map/track.js'
+import { ALIVE, JUST_ALIVE } from '../ui/vitals.js'
 
 /** Дольше этого без точек значит, что связи не было. */
 const SILENCE = 75
@@ -9,7 +11,6 @@ const SILENCE = 75
 const FRESH = 60
 /** Новые точки могут прийти с опозданием, поэтому догружаем с запасом. */
 const OVERLAP_MS = 10 * 60_000
-export const VITALS = ['alive', 'wounded', 'dead']
 
 export class Day {
   /** @type {Map<number, Walker>} */
@@ -40,8 +41,9 @@ export class Day {
       if (!this.walkers.has(player.id)) this.walkers.set(player.id, new Walker(player.id))
       const walker = this.walkers.get(player.id)
       walker.name = player.callsign || 'Без позывного'
-      walker.color = player.color
-      walker.add(columns, start, start + player.count, late, player.vitals.map(([since, vitals]) => [(since - this.from) / 1000, vitals]))
+      const vitals = player.vitals.map(([since, id]) => [(since - this.from) / 1000, id])
+      const changed = walker.dress(colorOf(player.color), vitals, player.looks)
+      walker.add(columns, start, start + player.count, late, changed)
       start += player.count
       if (walker.track?.count) {
         this.first = Math.min(this.first, walker.track.time[0])
@@ -73,13 +75,14 @@ function decode(buffer) {
 }
 
 /** Один игрок за день. Время в секундах от начала дня. */
-export class Walker {
+class Walker {
   /** @type {Track | null} */
   track = null
   heading = []
   speed = []
-  /** Пары «с какого времени» и номер состояния. */
+  /** Пары «с какого времени» и номер состояния, а по номеру его вид. */
   vitals = []
+  looks = new Map()
   /** Пройдено за день и сколько не было связи, метры и секунды. */
   path = 0
   silent = 0
@@ -88,7 +91,18 @@ export class Walker {
     this.id = id
   }
 
-  add(columns, start, end, late, vitals) {
+  /** Запоминает цвет и состояния. Возвращает, изменилось ли что-то. */
+  dress(color, vitals, looks) {
+    const before = JSON.stringify([this.color, this.vitals, ...this.looks.values()])
+    this.color = color
+    // При догрузке приходят только последние состояния, прежние остаются.
+    if (vitals.length) this.vitals = [...this.vitals.filter(([since]) => since < vitals[0][0]), ...vitals]
+    looks.forEach(look => this.looks.set(look.id, look))
+    return JSON.stringify([this.color, this.vitals, ...this.looks.values()]) !== before
+  }
+
+  /** `repaint`: изменились цвета, поэтому красить надо весь след. */
+  add(columns, start, end, late, repaint) {
     const before = this.track?.count ?? 0
     for (let at = start; at < end; at++) {
       const time = columns.at[at] / 1000 + late
@@ -103,9 +117,7 @@ export class Walker {
       this.heading.push(columns.heading[at])
       this.speed.push(columns.speed[at])
     }
-    const known = JSON.stringify(vitals) === JSON.stringify(this.vitals)
-    this.vitals = vitals
-    if (this.track) this.measure(known ? before : 0)
+    if (this.track) this.measure(repaint ? 0 : before)
   }
 
   /** Красит куски по состоянию на их время и считает путь. */
@@ -118,20 +130,25 @@ export class Walker {
       while (state < this.vitals.length && this.vitals[state][0] <= track.time[at]) state++
       if (pause > SILENCE) {
         this.silent += pause
-        track.kind[at - 1] = GAP
+        track.color[at - 1] = GAP
       } else {
         this.path += Math.hypot(track.x[at] - track.x[at - 1], track.y[at] - track.y[at - 1]) * this.meters
-        track.kind[at - 1] = state ? this.vitals[state - 1][1] : 0
+        track.color[at - 1] = this.colorIn(this.vitals[state - 1]?.[1])
       }
     }
     track.uploaded = Math.min(track.uploaded, Math.max(0, from - 1))
     this.runs = null
   }
 
+  /** Цвет следа в этом состоянии. Живой идёт своим цветом. */
+  colorIn(id = ALIVE) {
+    return id === ALIVE ? this.color : colorOf(this.looks.get(id).paint)
+  }
+
   /** Состояние и когда оно началось. */
   vitalsAt(time) {
     const found = this.vitals.findLast(([since]) => since <= time)
-    return { vitals: VITALS[found?.[1] ?? 0], since: found?.[0] ?? null }
+    return { vitals: this.looks.get(found?.[1]) ?? JUST_ALIVE, since: found?.[0] ?? null }
   }
 
   /** Где игрок был в это время. `null`: точек ещё не было. */
@@ -141,7 +158,7 @@ export class Walker {
     if (at < 0) return null
     const { vitals } = this.vitalsAt(time)
     const place = track.place(at)
-    const moving = at + 1 < track.count && track.kind[at] !== GAP
+    const moving = at + 1 < track.count && track.color[at] !== GAP
     if (moving) {
       const share = (time - track.time[at]) / (track.time[at + 1] - track.time[at])
       place.x += (track.x[at + 1] - track.x[at]) * share
@@ -151,17 +168,17 @@ export class Walker {
     return { ...place, vitals, color: this.color, old, heading: this.heading[at] < 0 ? null : this.heading[at], speed: old ? 0 : this.speed[at] / 100 }
   }
 
-  /** Куски дня `[с, до, состояние]`, когда связь была. */
+  /** Куски дня `[с, до, цвет]`, когда связь была. */
   get online() {
     if (this.runs) return this.runs
     const { track } = this
     this.runs = []
     for (let at = 0; at + 1 < (track?.count ?? 0); at++) {
-      const kind = track.kind[at]
-      if (kind === GAP) continue
+      const color = track.color[at]
+      if (color === GAP) continue
       const last = this.runs.at(-1)
-      if (last && last[2] === kind && last[1] === track.time[at]) last[1] = track.time[at + 1]
-      else this.runs.push([track.time[at], track.time[at + 1], kind])
+      if (last && last[2] === color && last[1] === track.time[at]) last[1] = track.time[at + 1]
+      else this.runs.push([track.time[at], track.time[at + 1], color])
     }
     return this.runs
   }

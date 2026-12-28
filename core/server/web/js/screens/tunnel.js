@@ -1,9 +1,9 @@
 // С7–С7г: доступ через интернет.
 import { post, wish } from '../lib/api.js'
-import { age, size } from '../lib/format.js'
+import { ago, outOf } from '../lib/format.js'
 import { change, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
-import { Back, Button, Field, Hint, IconButton, Metrics, Space, Toggle, Words } from '../ui/controls.js'
+import { Back, Button, Field, Hint, IconButton, Metrics, Progress, Space, Toggle, Words } from '../ui/controls.js'
 import { copyLink } from './link.js'
 
 const CABINET = 'https://cabinet2.xtunnel.ru'
@@ -17,7 +17,7 @@ export function Tunnel() {
   if (phase === 'working') key = tried = ''
   const screens = { downloading: Connecting, connecting: Connecting, working: Working, broken: Broken, badKey: Form }
   return [
-    Back('Доступ по ссылке', () => change({ page: null })),
+    Back('Через интернет', () => change({ page: null })),
     (screens[phase] ?? (keySaved ? Off : Form))(),
   ]
 }
@@ -37,7 +37,7 @@ function Form() {
   return [
     Hint('Телефоны подключатся через мобильный интернет, даже если компьютер стоит дома. Адрес выдаёт сервис xTunnel, бесплатно до 1 ГБ в день.'),
     h('h2', { class: 'step' }, '1. Скопируйте ключ'),
-    Hint('Войдите в кабинет xTunnel и откройте раздел лицензий.'),
+    Hint('Войдите или зарегистрируйтесь, затем откройте лицензии.'),
     Button('Открыть xTunnel', 'link', () => open(CABINET, '_blank', 'noopener')),
     h('h2', { class: 'step' }, '2. Вставьте его сюда'),
     Field('Ключ xTunnel', key, write, {
@@ -45,12 +45,12 @@ function Form() {
       error: wrong && 'Ключ не подошёл. Скопируйте его целиком или проверьте, не занят ли он другим компьютером.',
     }),
     Button('Включить', 'done', enable, { kind: 'main', disabled: !key.trim() }),
-    Hint('Скачается программа xTunnel, 58 МБ. Данные отряда зашифрованы, сервис их не прочитает.'),
+    !wrong && Hint('Скачается программа xTunnel, 58 МБ. Данные отряда зашифрованы, сервис их не прочитает.'),
   ]
 }
 
 const turn = on => wish(post(`/api/tunnel/${on ? 'enable' : 'disable'}`))
-const Switch = (on, note) => Toggle('Доступ по ссылке', on, turn, { note })
+const Switch = (on, note) => Toggle('Через интернет', on, turn, { note })
 
 const KeyRow = () =>
   h('div', { class: 'row' }, Words('Ключ xTunnel', 'Сохранён на этом компьютере'),
@@ -62,24 +62,24 @@ function Connecting() {
   const { phase, done, total } = state.tunnel
   const loading = phase === 'downloading'
   return [
-    Hint('Подключаем. Обычно нужно сделать это один раз.'),
+    Hint('Подключаем. Это нужно только один раз.'),
     h('div', { class: 'row' },
-      Words('Программа xTunnel', loading ? (total ? `Скачано ${size(done)} из ${size(total)}` : 'Скачивается') : 'Соединяемся с сервисом'),
-      IconButton('close', 'Отменить', () => turn(false), { kind: 'plain large' })),
-    loading && h('div', { class: 'progress' }, h('i', { style: `width:${total ? (done / total) * 100 : 0}%` })),
+      Words('Программа xTunnel', loading ? (total ? `Скачано ${outOf(done, total)}` : 'Скачивается') : 'Соединяемся с сервисом'),
+      IconButton('close', 'Отменить', () => turn(false), { kind: 'plain large' }),
+      loading && Progress(done, total)),
   ]
 }
 
-const today = () => ['Данных сегодня', `${size(state.tunnel.today)} из ${size(FREE_BYTES)}`]
+const today = () => ['Данных сегодня', outOf(state.tunnel.today, FREE_BYTES)]
 
 const Working = () => [
   Switch(true, 'Работает'),
   Button('Скопировать ссылку', 'link', copyLink, { kind: 'main' }),
-  Metrics([['Подключено по ссылке', state.tunnel.phones], ['Ответ через интернет', `${state.tunnel.delay} мс`], today()]),
+  Metrics([['Подключено', state.tunnel.phones], ['Задержка', `${state.tunnel.delay} мс`], today()]),
   Button('Проверить ещё раз', 'refresh', () => wish(post('/api/tunnel/retry'))),
   KeyRow(),
   Space(),
-  Hint('После перезапуска сервера ссылка может смениться. Тогда пришлите отряду новую.'),
+  Hint('После перезапуска ссылка может смениться. Новую пришлите одному игроку.'),
 ]
 
 const Broken = () => {
@@ -87,9 +87,9 @@ const Broken = () => {
   const left = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
   return [
     Switch(true, `Прервался, повторим через ${left} с`),
-    Hint('xTunnel не отвечает. Телефоны в этом Wi-Fi остаются на связи, остальные через Bluetooth.'),
+    Hint('xTunnel не отвечает. Телефоны в этом Wi-Fi остаются на связи, остальные играют по Bluetooth.'),
     Button('Повторить сейчас', 'refresh', () => wish(post('/api/tunnel/retry')), { kind: 'main' }),
-    Metrics([['Подключено по ссылке', phones], ['Был на связи', lastOk ? `${age(Date.now() - lastOk)} назад` : 'Ещё не был'], today()]),
+    Metrics([['Подключено', phones], ['Связь была', lastOk ? ago(Date.now() - lastOk) : 'Ещё не было'], today()]),
     KeyRow(),
   ]
 }

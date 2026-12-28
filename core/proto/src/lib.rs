@@ -7,10 +7,12 @@ mod key_change;
 mod payload;
 mod record;
 mod server;
+mod vitals;
 mod wire;
 
 pub use key_change::{KeyChange, SealedKey};
-pub use payload::{Extension, GeoPoint, Marker, MarkerKind, MarkerSign, PictureId, Position, Profile, Status, Vitals, Vouch};
+pub use payload::{Extension, GeoPoint, Marker, MarkerKind, MarkerSign, PictureId, Position, Profile, Vouch};
 pub use record::{CellKey, CellKind, PlayerId, Record, Stamp, SEAL_LEN};
 pub use server::{ServerCard, ServerNote};
+pub use vitals::{Look, Paint, Status, VitalsId};
 pub use wire::{DecodeError, Reader, Writer};

@@ -3,5 +3,7 @@ plugins {
 }
 
 dependencies {
+    implementation(projects.geo)
     implementation(projects.journal)
+    testImplementation(libs.kotlin.test)
 }

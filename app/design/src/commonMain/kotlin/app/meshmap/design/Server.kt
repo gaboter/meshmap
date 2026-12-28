@@ -49,15 +49,16 @@ public fun ServerStatus.isConnecting(now: Long): Boolean = phase == Phase.Connec
 /** С какого времени сервер молчит. */
 public val ServerStatus.silentSince: Long get() = if (phase == Phase.Online) receivedAt ?: since else since
 
-/** «45 мс», «соединяемся» или «нет связи». */
+/** Одно-два слова справа от имени сервера. */
 private fun ServerStatus.short(now: Long): String = when {
     isConnecting(now) -> "соединяемся"
     quality(now) == ServerQuality.None -> "нет связи"
-    else -> delay?.let { "$it мс" }.orEmpty()
+    else -> "на связи"
 }
 
+/** Зелёный: связь хорошая, жёлтый: слабая, красный: пропала. */
 @Composable
-private fun ServerStatus.color(now: Long): Color {
+public fun ServerStatus.color(now: Long): Color {
     val colors = MeshmapTheme.colors
     return when (quality(now)) {
         ServerQuality.Good -> colors.good
@@ -118,7 +119,7 @@ private fun isLit(at: Long?): Boolean {
     return lit
 }
 
-/** Строка сервера: имя, задержка и значок. Без связи здесь же можно подключиться ещё раз, это [onRetry]. */
+/** Строка сервера: имя, связь и значок. Без связи здесь же можно подключиться ещё раз, это [onRetry]. */
 @Composable
 public fun ServerRow(
     name: String,

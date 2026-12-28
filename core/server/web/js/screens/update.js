@@ -1,9 +1,9 @@
 // Обновление программы: строка в справке и кнопки к ней.
 import { ask, post, wish } from '../lib/api.js'
-import { size } from '../lib/format.js'
+import { outOf, size } from '../lib/format.js'
 import { change, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
-import { Button, Words } from '../ui/controls.js'
+import { Button, Icon, IconButton, Progress, Words } from '../ui/controls.js'
 
 const RELEASES = 'https://github.com/gaboter/meshmap/releases/latest'
 
@@ -24,30 +24,27 @@ const cancel = () => wish(post('/api/update/cancel'))
 
 export const UpdateStatus = () => h('div', { class: 'update', 'aria-live': 'polite' }, (STATUS[state.update.phase] ?? Checking)(state.update))
 
-const Line = (text, note) => h('div', { class: 'row' }, Words(text, note))
+const Line = (icon, text, note, ...more) => h('div', { class: 'row' }, Icon(icon), Words(text, note), more)
 
-const Checking = () => Line('Проверяем обновление')
+const Checking = () => Line('refresh', 'Проверяем обновление')
 
-const Latest = () => Line('Установлена последняя версия')
+const Latest = () => Line('done', 'Установлена последняя версия')
 
-const Unchecked = () => [Line('Не удалось проверить обновление', 'Нужен интернет.'), Button('Повторить', null, check)]
+const Unchecked = () => [Line('no-internet', 'Не удалось проверить', 'Нужен интернет'), Button('Повторить', 'refresh', check)]
 
 const Found = ({ version, size: bytes, canCheck }) =>
   canCheck
-    ? [Line(`Вышла версия ${version}`, `${size(bytes)}. ${restart()}`), Button('Установить обновление', null, install, { kind: 'main' })]
-    : [Line(`Вышла версия ${version}`, 'Проверить этот файл программа не может. Скачайте его сами.'),
+    ? [Line('download', `Вышла версия ${version}`, `${size(bytes)}. ${restart()}`), Button('Установить обновление', 'download', install, { kind: 'main' })]
+    : [Line('download', `Вышла версия ${version}`, 'Скачайте её на странице выпуска'),
       Button('Открыть страницу', null, () => window.open(RELEASES, '_blank', 'noopener'), { kind: 'main' })]
 
-const restart = () => (state.server.running ? 'Сервер перезапустится, телефоны подключатся сами.' : 'Программа перезапустится.')
+const restart = () => (state.server.running ? 'Сервер перезапустится, ссылка может смениться.' : 'Программа перезапустится.')
 
-const Downloading = ({ version, done, total }) => [
-  Line(`Скачиваем версию ${version}`, `${size(done)} из ${size(total)}`),
-  h('div', { class: 'progress' }, h('i', { style: `width:${(done / total) * 100}%` })),
-  Button('Отмена', null, cancel),
-]
+const Downloading = ({ version, done, total }) =>
+  Line('download', `Скачиваем версию ${version}`, outOf(done, total), IconButton('close', 'Отменить', cancel), Progress(done, total))
 
-const Restarting = () => Line('Перезапускаем', 'Страница обновится сама.')
+const Restarting = () => Line('refresh', 'Перезапускаем', 'Страница обновится сама')
 
-const Failed = ({ why }) => [Line('Не удалось обновить', why), Button('Повторить', null, install, { kind: 'main' })]
+const Failed = ({ why }) => [Line('no-internet', 'Не удалось обновить', why), Button('Повторить', null, install, { kind: 'main' })]
 
 const STATUS = { latest: Latest, unchecked: Unchecked, found: Found, downloading: Downloading, restarting: Restarting, failed: Failed }

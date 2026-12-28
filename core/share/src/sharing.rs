@@ -264,13 +264,13 @@ impl Sharing {
             room.insert(*id, if *idle { window.saturating_sub(self.items.iter().map(asked).sum()) } else { 0 });
         }
         for item in &mut self.items {
-            if let (State::Loading(download), Some(best)) = (&item.state, item.route(neighbours, &[])) {
-                item.asks.want(download.missing(), self.routes[&best].window(), now.steady);
+            if let (State::Loading(download), Some(best)) = (&item.state, item.route(neighbours, |_| false)) {
+                item.asks.want(download.missing(), self.routes[&best].window());
             }
             let mut asks = std::mem::take(&mut item.asks);
             let mut parts: HashMap<PlayerId, Vec<u32>> = HashMap::new();
             for ask in asks.iter_mut().filter(|ask| ask.sent.is_none()) {
-                let Some(peer) = item.route(neighbours, &ask.waiters) else { continue };
+                let Some(peer) = item.route(neighbours, |peer| ask.is_for(peer)) else { continue };
                 let room = room.get_mut(&peer).expect("дорога идёт только через соседа");
                 if *room > 0 {
                     *room -= 1;
@@ -356,7 +356,7 @@ impl Sharing {
         }
         // Ключ у отряда один, поэтому часть уходит дальше такой же, какой пришла.
         let message = Message::Part { tag, part, sealed }.encode();
-        for peer in ask.waiters {
+        for peer in ask.into_waiters() {
             let queue = self.queues.entry(peer).or_default();
             if queue.len() < MAX_WINDOW {
                 queue.push_back(Waiting { part: Some((tag, part)), message: message.clone() });
@@ -422,8 +422,8 @@ impl Item {
     }
 
     /// У кого просить части. Кто не отвечал, уходит в конец, поэтому обрыв по дороге обходится сам.
-    fn route(&self, neighbours: &[Neighbour], except: &[PlayerId]) -> Option<PlayerId> {
-        neighbours.iter().map(|neighbour| neighbour.id).filter(|peer| !except.contains(peer)).min_by_key(|peer| {
+    fn route(&self, neighbours: &[Neighbour], except: impl Fn(PlayerId) -> bool) -> Option<PlayerId> {
+        neighbours.iter().map(|neighbour| neighbour.id).filter(|peer| !except(*peer)).min_by_key(|peer| {
             let contact = self.contacts.get(peer).copied().unwrap_or_default();
             let far = *peer != self.signed.offer.author;
             (contact.misses, far, contact.source.unwrap_or(u8::MAX), !contact.knows, *peer)

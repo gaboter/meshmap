@@ -4,9 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import app.meshmap.engine.Place
+import kotlinx.coroutines.flow.StateFlow
 
-/** Куда вести карту, пока включено слежение. */
-public data class MapSelf(val place: Place, val heading: Double?)
+/** Куда вести карту, пока включено слежение. За [heading] она следит сама и только в [Follow.Heading]. */
+public data class MapSelf(val place: Place, val heading: StateFlow<Double?>)
 
 /**
  * Карта. Остальное приложение не знает, какая библиотека внутри.

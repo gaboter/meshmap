@@ -1,6 +1,6 @@
 //! Что важнее отправить соседу прямо сейчас.
 
-use meshmap_proto::{CellKey, CellKind};
+use meshmap_proto::{CellKey, CellKind, PlayerId};
 use meshmap_state::World;
 
 use crate::Millis;
@@ -12,10 +12,13 @@ pub(crate) struct Priority {
     pub spacing: Millis,
 }
 
+/// Насколько запись нужна соседу `peer`.
 /// `wide`: соединение с сервером. Канал у него широкий, а расстояние до него ничего не значит.
-pub(crate) fn priority(world: &World, key: &CellKey, wide: bool) -> Priority {
+pub(crate) fn priority(world: &World, key: &CellKey, peer: Option<PlayerId>, wide: bool) -> Priority {
     let (rank, spacing) = match key.kind {
-        CellKind::KeyChange | CellKind::Status => (0, 0),
+        CellKind::Status | CellKind::Look => (0, 0),
+        // Сначала та часть нового кода, где лежит ключ самого соседа: с ней он сразу догонит отряд.
+        CellKind::KeyChange => (u8::from(!peer.is_some_and(|peer| world.has_letter(key, peer))), 0),
         CellKind::Position if wide => (2, 5_000),
         CellKind::Marker | CellKind::Extension => (1, 0),
         CellKind::Position => match world.distance_to(key.author) {

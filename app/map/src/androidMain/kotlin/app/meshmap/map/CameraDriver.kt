@@ -74,13 +74,22 @@ internal class CameraDriver(
         if (camera.actions === this) camera.actions = null
     }
 
-    fun follow(self: MapSelf?) {
+    /** Ведёт карту за мной и, если это включено, поворачивает её за взглядом. */
+    suspend fun follow(self: MapSelf?) {
+        if (self != null && camera.follow == Follow.Heading) {
+            self.heading.collect { follow(self.place, bearing = it ?: map.cameraPosition.bearing) }
+        } else {
+            follow(self?.place, bearing = 0.0)
+        }
+    }
+
+    private fun follow(place: Place?, bearing: Double) {
         if (camera.follow == Follow.Off || camera.held || pinching) return
-        if (self == null) return straighten()
+        if (place == null) return straighten()
         val firstTime = !camera.settled
-        val bearing = if (camera.follow == Follow.Heading) self.heading ?: map.cameraPosition.bearing else 0.0
         val zoom = if (firstTime) MapCamera.START_ZOOM else zoomGoal.orElse(map.cameraPosition.zoom)
-        val next = position(self.place, zoom, bearing)
+        if (!firstTime && camera.view?.isAt(place, zoom, bearing) == true) return
+        val next = position(place, zoom, bearing)
         if (firstTime) map.cameraPosition = next else map.easeCamera(CameraUpdateFactory.newCameraPosition(next), EASE_MS, checkGoal)
         camera.settled = true
     }

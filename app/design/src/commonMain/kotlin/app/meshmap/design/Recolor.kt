@@ -10,21 +10,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 
-/** Знак в цветах текущей темы. */
+/** Знак в цветах текущей темы. Картинки нарисованы в ночных. */
 @Composable
 public fun rememberSignPainter(sign: Sign): Painter {
     val colors = MeshmapTheme.colors
-    return rememberRecolored(sign.resource, colors) { colors.paint(sign, it) }
-}
-
-/** Картинки нарисованы в ночных цветах. [key] меняется вместе с тем, во что [paint] их перекрашивает. */
-@Composable
-internal fun rememberRecolored(resource: DrawableResource, key: Any, paint: (Color) -> Color): Painter {
-    val vector = vectorResource(resource)
-    return rememberVectorPainter(remember(vector, key) { vector.recolored(paint) })
+    val vector = vectorResource(sign.resource)
+    return rememberVectorPainter(remember(vector, colors) { vector.recolored { colors.paint(sign, it) } })
 }
 
 /** Во что превращается ночной цвет знака. */
@@ -32,8 +25,6 @@ internal fun Palette.paint(sign: Sign, night: Color): Color {
     val marker = sign >= Sign.Infantry
     val color = when (night.copy(alpha = 1f)) {
         NightPalette.outline -> outline
-        NightPalette.onDead -> onDead
-        NightPalette.dead -> dead
         NightPalette.enemy -> enemy
         NightPalette.own -> if (marker) own else good
         NightPalette.help -> if (marker) help else medium

@@ -50,4 +50,12 @@ class CourseTest {
         // Следующие шаги считаем уже отсюда.
         assertEquals(0.0, assertNotNull(step(1.0, 13.0)), 0.5)
     }
+
+    @Test
+    fun turn_is_counted_the_short_way() {
+        assertEquals(2.0, turnBetween(359.0, 1.0), 1e-9)
+        assertEquals(2.0, turnBetween(1.0, 359.0), 1e-9)
+        assertEquals(180.0, turnBetween(0.0, 180.0), 1e-9)
+        assertEquals(0.0, turnBetween(90.0, 90.0), 1e-9)
+    }
 }

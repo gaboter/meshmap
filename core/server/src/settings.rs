@@ -1,5 +1,6 @@
 //! То, что программа помнит между запусками. Игры лежат отдельно, в базе ядра.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,8 @@ pub struct Values {
     /// Сколько байт прошло через туннель в день `tunnel_day`.
     pub tunnel_bytes: u64,
     pub tunnel_day: u32,
+    /// С какого адреса начинается ссылка, которую отряд уже получил. По номерам игр.
+    pub links: BTreeMap<i64, String>,
     /// Поиск мест. Адрес можно заменить на свой сервер Nominatim.
     pub search_url: String,
 }
@@ -43,6 +46,7 @@ impl Default for Values {
             tunnel_registered: false,
             tunnel_bytes: 0,
             tunnel_day: 0,
+            links: BTreeMap::new(),
             search_url: "https://nominatim.openstreetmap.org/search".into(),
         }
     }

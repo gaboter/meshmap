@@ -1,39 +1,76 @@
 mod support;
 
-use meshmap_engine::{Answer, Engine, Event, MarkerType, Now, Query, Refusal, Role, VitalsType};
+use meshmap_engine::{Answer, Engine, Event, MarkerType, Now, PaintType, Query, Refusal, Role, TrackSnapshot};
 
-use support::{computer, Net, START_MS};
+use support::{computer, Net, ALIVE, DEAD, START_MS, WOUNDED};
 
 #[test]
 fn news_travels_through_a_chain_of_phones() {
     let mut net = Net::new(&[0.0, 80.0, 160.0, 240.0, 320.0], 100.0, 0);
     net.run(40);
     assert!(net.everyone_sees_everyone());
-    net.send(4, Event::SetVitals { vitals: VitalsType::Wounded });
+    net.send(4, Event::SetVitals { vitals: WOUNDED });
     net.run(2);
-    assert_eq!(net.seen_by(0, 4).vitals, VitalsType::Wounded);
+    assert_eq!(net.seen_by(0, 4).vitals.id, WOUNDED);
     assert_eq!(net.game(0).players.iter().filter(|player| player.link.is_some()).count(), 1);
 }
 
-/// Пока цвет не назван, в сеть уходит запись прежнего вида.
 #[test]
 fn color_reaches_everyone_and_changes_for_everyone() {
     let mut net = Net::new(&[0.0, 80.0, 160.0], 100.0, 0);
     net.run(30);
-    assert_eq!(net.seen_by(0, 2).color, net.game(2).me as u8, "у прежней записи цвет следует из номера игрока");
-    for color in [3, 12] {
+    let first = PaintType::Ready { number: (net.game(2).me % 10) as u8 };
+    assert_eq!(net.seen_by(0, 2).color, first, "пока цвет не назван, он следует из номера игрока");
+    let own = PaintType::Own { rgb: 0x12_34_56 };
+    for color in [PaintType::Ready { number: 3 }, own] {
         net.send(2, Event::SetColor { color });
         net.run(3);
         assert!((0..3).all(|phone| net.seen_by(phone, 2).color == color));
     }
     let now = net.now();
-    let outcome = net.phones[2].engine.dispatch(Event::SetColor { color: 12 }, now).unwrap();
+    let outcome = net.phones[2].engine.dispatch(Event::SetColor { color: own }, now).unwrap();
     assert!(!outcome.changed && outcome.actions.is_empty(), "тот же цвет заново не рассылается");
 
     net.send(2, Event::SetCallsign { callsign: "Лис".into() });
     net.run(3);
     let seen = net.seen_by(0, 2);
-    assert_eq!((seen.callsign.as_deref(), seen.color), (Some("Лис"), 12));
+    assert_eq!((seen.callsign.as_deref(), seen.color), (Some("Лис"), own));
+}
+
+#[test]
+fn own_button_works_for_the_whole_squad() {
+    let mut net = Net::new(&[0.0, 80.0, 160.0], 100.0, 0);
+    net.run(30);
+    let paint = PaintType::Own { rgb: 0x12_34_56 };
+    let button = |id, title: &str| Event::PutButton { id, title: title.into(), sign: 3, paint };
+    net.send(2, button(None, " Отдых "));
+    net.send(2, Event::SetVitals { vitals: 3 });
+    net.run(3);
+    let seen = net.seen_by(0, 2);
+    assert_eq!((seen.vitals.id, seen.vitals.title.as_str(), seen.vitals.sign, seen.vitals.paint), (3, "Отдых", 3, paint));
+
+    // Второе нажатие на ту же кнопку время не сбрасывает.
+    net.send(2, Event::SetVitals { vitals: 3 });
+    net.run(3);
+    assert_eq!(net.seen_by(0, 2).vitals_since, seen.vitals_since);
+
+    // Переименовать можно и на ходу: состояние началось тогда же.
+    net.send(2, button(Some(3), "Сон"));
+    net.run(3);
+    let renamed = net.seen_by(0, 2);
+    assert_eq!((renamed.vitals.title.as_str(), renamed.vitals_since), ("Сон", seen.vitals_since));
+
+    net.send(2, Event::RemoveButton { id: 3 });
+    net.run(3);
+    assert_eq!(net.seen_by(0, 2).vitals.id, ALIVE);
+    assert_eq!(net.phones[2].engine.snapshot(net.now()).unwrap().buttons.len(), 3);
+
+    // Стандартное состояние с новым видом видно остальным таким же.
+    net.send(2, button(Some(WOUNDED), "Нужен медик"));
+    net.send(2, Event::SetVitals { vitals: WOUNDED });
+    net.run(3);
+    assert_eq!(net.seen_by(0, 2).vitals.title, "Нужен медик");
+    assert_eq!(net.game(0).players.iter().filter(|player| player.vitals.title == "Жив").count(), 2);
 }
 
 #[test]
@@ -61,6 +98,7 @@ fn walking_player_carries_news_between_groups() {
     net.send(0, Event::PlaceMarker { lat, lon, kind: MarkerType::Mortar, lifetime_secs: 3600 });
     net.run(5);
     assert!(net.game(3).markers.is_empty());
+    let expected = net.game(0).markers[0].expires_at;
     net.phones[1].x = 4_950.0;
     net.run(120);
     assert_eq!(net.game(3).markers.len(), 1);
@@ -68,8 +106,7 @@ fn walking_player_carries_news_between_groups() {
     net.run(5);
     net.phones[1].x = 50.0;
     net.run(120);
-    let marker = &net.game(0).markers[0];
-    assert_eq!(marker.expires_at - marker.created_at, 4_200_000);
+    assert_eq!(net.game(0).markers[0].expires_at, expected + 600_000);
 }
 
 #[test]
@@ -163,10 +200,10 @@ fn removed_player_loses_the_game_and_others_do_not_notice() {
     assert!(net.game(3).locked_out);
 
     // Новости у своих ходят по-прежнему, а к исключённому больше не попадают.
-    net.send(0, Event::SetVitals { vitals: VitalsType::Dead });
+    net.send(0, Event::SetVitals { vitals: DEAD });
     net.run(10);
-    assert_eq!(net.seen_by(2, 0).vitals, VitalsType::Dead);
-    assert_eq!(net.seen_by(3, 0).vitals, VitalsType::Alive);
+    assert_eq!(net.seen_by(2, 0).vitals.id, DEAD);
+    assert_eq!(net.seen_by(3, 0).vitals.id, ALIVE);
 
     // По новому коду можно войти снова, но уже новым игроком.
     net.send(3, Event::JoinSquad { code });
@@ -244,7 +281,7 @@ fn track_remembers_the_way_and_the_vitals() {
     for step in 0..40 {
         net.phones[0].x = f64::from(step) * 10.0;
         if step == 20 {
-            net.send(0, Event::SetVitals { vitals: VitalsType::Wounded });
+            net.send(0, Event::SetVitals { vitals: WOUNDED });
         }
         net.run(1);
     }
@@ -255,11 +292,11 @@ fn track_remembers_the_way_and_the_vitals() {
     net.send(0, Event::LeaveGame);
     net.run(5);
     let track = net.phones[0].engine.snapshot(net.now()).unwrap().tracks.remove(0);
-    let Answer::Track(points) = net.phones[0].engine.answer(Query::Track { track: track.id }, net.now()).unwrap() else {
+    let Answer::Track(TrackSnapshot { points, .. }) = net.phones[0].engine.answer(Query::Track { track: track.id }, net.now()).unwrap() else {
         panic!("ответ не о треке")
     };
     assert_eq!(points.len(), 40);
-    assert_eq!((points[0].vitals, points[39].vitals), (VitalsType::Alive, VitalsType::Wounded));
+    assert_eq!((points[0].vitals, points[39].vitals), (ALIVE, WOUNDED));
     net.send(0, Event::DeleteTrack { track: track.id });
     assert!(net.phones[0].engine.snapshot(net.now()).unwrap().tracks.is_empty());
 }
@@ -281,7 +318,7 @@ fn track_being_recorded_is_not_deleted() {
     net.run(5);
     let tracks = net.phones[0].engine.snapshot(net.now()).unwrap().tracks;
     assert_eq!(tracks.iter().map(|track| track.id).collect::<Vec<_>>(), [1]);
-    let Answer::Track(points) = net.phones[0].engine.answer(Query::Track { track: 1 }, net.now()).unwrap() else {
+    let Answer::Track(TrackSnapshot { points, .. }) = net.phones[0].engine.answer(Query::Track { track: 1 }, net.now()).unwrap() else {
         panic!("ответ не о треке")
     };
     assert_eq!(points.len(), 120);
@@ -302,9 +339,9 @@ fn server_joins_groups_that_cannot_hear_each_other() {
 
     let people = |net: &Net, phone: usize| net.game(phone).players.iter().filter(|player| player.place.is_some()).count();
     assert!((0..5).all(|phone| people(&net, phone) == 4), "все видят всех, у компьютера места нет");
-    net.send(3, Event::SetVitals { vitals: VitalsType::Dead });
+    net.send(3, Event::SetVitals { vitals: DEAD });
     net.run(4);
-    assert_eq!(net.seen_by(1, 3).vitals, VitalsType::Dead);
+    assert_eq!(net.seen_by(1, 3).vitals.id, DEAD);
     assert_ne!(net.game(3).captain, Some(net.game(computer_index).me));
 }
 
@@ -322,7 +359,7 @@ fn new_server_address_reaches_the_squad_by_itself() {
 
     assert_eq!(net.game(0).server.unwrap().waiting, 0);
     net.disconnect(cable);
-    net.send(1, Event::SetVitals { vitals: VitalsType::Wounded });
+    net.send(1, Event::SetVitals { vitals: WOUNDED });
     net.run(3);
     assert!(net.game(0).server.unwrap().waiting > 0, "запись ждёт, пока сервер вернётся");
 }
@@ -335,14 +372,14 @@ fn trail_keeps_the_colour_of_the_steps_already_made() {
     for step in 0..60 {
         net.phones[0].x = f64::from(step) * 1.5;
         if step == 30 {
-            net.send(0, Event::SetVitals { vitals: VitalsType::Wounded });
+            net.send(0, Event::SetVitals { vitals: WOUNDED });
         }
         net.run(1);
     }
     let walker = net.game(0).me;
     for phone in 0..2 {
         let player = net.game(phone).players.into_iter().find(|player| player.id == walker).unwrap();
-        let colours: Vec<VitalsType> = player.trail.iter().map(|piece| piece.vitals).collect();
-        assert_eq!(colours, [VitalsType::Alive, VitalsType::Wounded], "телефон {phone}");
+        let colours: Vec<u16> = player.trail.iter().map(|piece| piece.vitals).collect();
+        assert_eq!(colours, [ALIVE, WOUNDED], "телефон {phone}");
     }
 }

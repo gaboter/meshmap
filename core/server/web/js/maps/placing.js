@@ -110,6 +110,7 @@ export class Placing {
     context.stroke(this.turnImage)
     context.restore()
 
+    if (!this.turn) return
     const low = between(corners[2], corners[3])
     const far = distance(edge, low) || 1
     const at = { x: low.x + ((low.x - edge.x) / far) * 24, y: low.y + ((low.y - edge.y) / far) * 24 }

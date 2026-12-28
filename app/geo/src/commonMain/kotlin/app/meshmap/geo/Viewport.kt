@@ -2,7 +2,9 @@ package app.meshmap.geo
 
 import app.meshmap.engine.Place
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.log2
 import kotlin.math.pow
 import kotlin.math.sin
@@ -46,6 +48,17 @@ public data class Viewport(
         return Mercator.place(Mercator.x(center.lon) + east / worldSize, Mercator.y(center.lat) + south / worldSize)
     }
 
+    /**
+     * Экран уже стоит так, как просят: разницы не заметить.
+     * Место по спутникам дрожит, даже когда человек стоит, и двигать за ним карту каждую секунду незачем.
+     */
+    public fun isAt(place: Place, zoom: Double, bearing: Double): Boolean {
+        val at = toScreen(place)
+        return hypot(at.x - width / 2.0, at.y - height / 2.0) < STILL_SHIFT * density &&
+            abs(zoom - this.zoom) < STILL_ZOOM &&
+            turnBetween(bearing, this.bearing) < STILL_TURN
+    }
+
     /** Что видно на экране. У повёрнутой карты это прямоугольник вокруг экрана. */
     public val bounds: Bounds
         get() = boundsOf(0.0, 0.0, width.toDouble(), height.toDouble())
@@ -57,6 +70,13 @@ public data class Viewport(
     public companion object {
         private const val TILE_SIZE = 512.0
         private const val EQUATOR_M = 40_075_016.686
+
+        /** Точек экрана. */
+        private const val STILL_SHIFT = 4.0
+        private const val STILL_ZOOM = 0.01
+
+        /** Градусов. */
+        private const val STILL_TURN = 0.5
 
         /** Масштаб, при котором [bounds] целиком помещаются на экран с полями [padding] пикселей. */
         public fun zoomToFit(bounds: Bounds, width: Int, height: Int, density: Double, padding: Double): Double {

@@ -14,7 +14,7 @@ public interface MeshEngine : AutoCloseable {
     public fun snapshot(): Snapshot
 
     /** Точки одного трека по порядку. */
-    public fun track(id: Long): List<TrackPoint>
+    public fun track(id: Long): Track
 
     /** Рисунок чужой метки или `null`, если он ещё не пришёл. */
     public fun picture(id: String): ByteArray?

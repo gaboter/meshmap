@@ -3,7 +3,7 @@ package app.meshmap.feature.entry
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,12 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
 import app.meshmap.design.Caption
 import app.meshmap.design.Glyph
 import app.meshmap.design.Header
 import app.meshmap.design.Input
 import app.meshmap.design.Screen
-import app.meshmap.design.Size
 import app.meshmap.design.Space
 import app.meshmap.design.SplitScreen
 import app.meshmap.design.WideButton
@@ -32,10 +32,12 @@ public fun FirstLaunchScreen(onSave: (String) -> Unit) {
     fun submit() {
         if (callsign.isNotBlank()) onSave(callsign)
     }
-    SceneryScreen {
-        val height = Modifier.heightIn(min = Size.wideButton)
-        Input(callsign, { callsign = it }, hint = "Позывной", onDone = ::submit, height)
-        WideButton("Сохранить", ::submit, height, primary = true, enabled = callsign.isNotBlank(), large = true)
+    val landscape = isLandscape()
+    SceneryScreen(bottom = Space.xl) {
+        // Над клавиатурой места мало, там поле и кнопка делят его поровну.
+        val shared = Modifier.weight(1f, fill = false)
+        Input(callsign, { callsign = it }, hint = "Позывной", onDone = ::submit, shared.height(if (landscape) 100.dp else 88.dp))
+        WideButton("Сохранить", ::submit, shared.height(if (landscape) 108.dp else 100.dp), primary = true, enabled = callsign.isNotBlank(), large = true)
     }
 }
 

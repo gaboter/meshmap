@@ -3,9 +3,10 @@ package app.meshmap.design
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import app.meshmap.preferences.UnitColor
+import app.meshmap.engine.Paint
 
 /** Цвета из переменных Figma. Имена те же. */
 @Immutable
@@ -39,17 +40,18 @@ public data class Palette(
     /** Синий интерфейса. От моего цвета не зависит. */
     val accent: Color,
     /** Мой знак и мой след. Цвет выбирает игрок, здесь стоит запасной. */
-    val self: Color,
+    val self: Paint = UnitColor.Teal.paint,
     /** Отряд на заставке. На карте у каждого бойца свой цвет, [UnitColor]. */
     val team: Color,
-    /** Мёртвый, а ещё красная заливка опасных кнопок. На ней всё белое, [onDead]. */
+    /** Чёрный рисунок поверх цвета, в обеих темах. */
+    val ink: Color = Color(0xFF0B0D0D),
+    /** Красная заливка опасных кнопок. На ней всё белое, [onDead]. */
     val dead: Color,
     val onDead: Color,
     /** Враги, ошибки и текст опасных действий. */
     val enemy: Color,
     val help: Color,
     val own: Color,
-    val ownOnActive: Color,
     /** Связь, спутники и пульс: ярче, чем [own] и [help], которыми пишут текст. */
     val good: Color,
     val medium: Color,
@@ -78,14 +80,12 @@ internal val NightPalette = Palette(
     textOnActive = Color(0xFF141616),
     outline = Color(0xFF0B0D0D),
     accent = Color(0xFF5BB8F5),
-    self = Color(0xFFFFFFFF),
     team = Color(0xFF5BB8F5),
     dead = Color(0xFFD8322A),
     onDead = Color(0xFFFFFFFF),
     enemy = Color(0xFFF26352),
     help = Color(0xFFF5B740),
     own = Color(0xFF4CC38A),
-    ownOnActive = Color(0xFF0A7A48),
     good = Color(0xFF4CC38A),
     medium = Color(0xFFF5B740),
     shadowClose = Shadow(radius = 7.dp, color = Color(0x33000000), offset = DpOffset(0.dp, 2.dp)),
@@ -113,53 +113,47 @@ internal val DayPalette = Palette(
     textOnActive = Color(0xFFFFFFFF),
     outline = Color(0xFFFFFFFF),
     accent = Color(0xFF0062AD),
-    self = Color(0xFF15191E),
     team = Color(0xFF0062AD),
     dead = Color(0xFFDC2F26),
     onDead = Color(0xFFFFFFFF),
     enemy = Color(0xFFCC2A1F),
     help = Color(0xFFB35900),
     own = Color(0xFF00703F),
-    ownOnActive = Color(0xFF12A566),
     good = Color(0xFF00A152),
     medium = Color(0xFFD87400),
     shadowClose = Shadow(radius = 2.dp, color = Color(0x241F3A5C), offset = DpOffset(0.dp, 1.dp)),
     shadowWide = Shadow(radius = 14.dp, color = Color(0x1F1F3A5C), offset = DpOffset(0.dp, 4.dp)),
 )
 
-/** От темы не зависит. */
-public val UnitColor.color: Color get() = Color(argb)
-
 public object Space {
-    public val xs = 4.dp
-    public val s = 8.dp
-    public val m = 12.dp
-    public val l = 16.dp
-    public val xl = 24.dp
+    public val xs: Dp = 4.dp
+    public val s: Dp = 8.dp
+    public val m: Dp = 12.dp
+    public val l: Dp = 16.dp
+    public val xl: Dp = 24.dp
 }
 
 public object Radius {
-    public val control = 6.dp
-    public val panel = 8.dp
+    public val control: Dp = 6.dp
+    public val panel: Dp = 8.dp
 }
 
 public object Size {
     /** Меньше делать нельзя: в перчатке не попасть. */
-    public val touch = 64.dp
-    public val mainButton = 80.dp
-    public val wideButton = 88.dp
-    public val icon = 24.dp
-    public val iconLarge = 32.dp
-    public val iconMain = 40.dp
+    public val touch: Dp = 64.dp
+    public val mainButton: Dp = 80.dp
+    public val wideButton: Dp = 88.dp
+    public val icon: Dp = 24.dp
+    public val iconLarge: Dp = 32.dp
+    public val iconMain: Dp = 40.dp
     /** Ширина окна сбоку в горизонтальном виде. */
-    public val sidePanel = 362.dp
+    public val sidePanel: Dp = 362.dp
     /** Ширина шторки, когда она стоит справа. */
-    public val sheet = 393.dp
-    public val dialog = 420.dp
+    public val sheet: Dp = 360.dp
     /** Колонка разделов в горизонтальном виде. */
-    public val column = 280.dp
+    public val column: Dp = 256.dp
     /** Ширина QR в горизонтальном виде. */
-    public val code = 260.dp
+    public val code: Dp = 260.dp
     /** Картинка карты в списке. */
-    public val thumbnail = 64.dp
+    public val thumbnail: Dp = 64.dp
 }

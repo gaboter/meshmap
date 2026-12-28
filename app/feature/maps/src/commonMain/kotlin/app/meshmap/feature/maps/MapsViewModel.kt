@@ -192,9 +192,8 @@ public class MapsViewModel(
         opacity = 1f
     }
 
-    /** Включает карту и ведёт к ней карту игры, где бы ни был я сам. */
-    public fun open(map: MyMap) {
-        myMaps.show(map.id, true)
+    /** Ведёт к этой карте камеру игры, где бы ни был я сам. Скрытую не включает: для этого есть глаз. */
+    public fun showOnMap(map: MyMap) {
         map.drawing.bounds?.let(gameCamera::fit)
     }
 

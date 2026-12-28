@@ -1,15 +1,18 @@
 // Бойцы, метки и подписи поверх карты. Рисуются на обычном холсте: так сотня знаков не нагружает карту.
 import { picture } from '../lib/api.js'
-import { OUTLINE, TEXT, wordsColor } from '../lib/colors.js'
+import { OUTLINE, PANEL, TEXT } from '../lib/colors.js'
 import { paintAlly } from '../ui/ally.js'
+import { ALIVE, loadSigns, paintVitals, severity, wordsColor } from '../ui/vitals.js'
 import { paintGrid } from './grid.js'
 import { placeLabels } from './labels.js'
 
-const SIGNS = ['unit_wounded', 'unit_dead',
-  'marker_infantry', 'marker_vehicle', 'marker_mortar', 'marker_sniper', 'marker_danger', 'marker_rally', 'marker_medic', 'marker_ammo']
-const WORST = ['alive', 'wounded', 'dead']
+const MARKERS = ['marker_infantry', 'marker_vehicle', 'marker_mortar', 'marker_sniper',
+  'marker_danger', 'marker_rally', 'marker_medic', 'marker_ammo']
 const DROP = 44
-const VITALS = 32
+const VITALS = 24
+/** Знак в углу группы и его место от середины. */
+const BADGE = 25
+const CORNER = 17.5
 const MARKER = 44
 /** Знаки ближе этого сливаются в один с числом. */
 const MERGE = 24
@@ -23,12 +26,12 @@ export class Scene {
   /** Кого обвести: `{ player }` или `{ marker }`. */
   selected = null
   images = new Map()
-  /** Капли бойцов: цвет, свежесть и есть ли направление. */
-  allies = new Map()
+  /** Готовые капли и знаки состояний. Их немного: сколько цветов, столько и знаков. */
+  baked = new Map()
 
   static async open(view) {
     const scene = new Scene(view)
-    await scene.loadSigns()
+    await scene.prepare()
     return scene
   }
 
@@ -40,15 +43,15 @@ export class Scene {
   }
 
   /** Знаки заранее превращаем в точки экрана: рисовать SVG на каждом кадре дорого. */
-  async loadSigns() {
+  async prepare() {
     this.ratio = devicePixelRatio
-    this.allies.clear()
-    await Promise.all(SIGNS.map(async name => {
+    this.baked.clear()
+    await Promise.all([loadSigns(), ...MARKERS.map(async name => {
       const image = new Image()
       image.src = `/signs/${name}.svg`
       await image.decode()
-      this.images.set(name, this.bakeImage(image, name.startsWith('unit') ? VITALS : MARKER))
-    }))
+      this.images.set(name, this.bakeImage(image, MARKER))
+    })])
     this.view.repaint()
   }
 
@@ -65,11 +68,18 @@ export class Scene {
 
   bakeImage = (image, side) => this.bake(side, context => context.drawImage(image, -side / 2, -side / 2, side, side))
 
+  once(key, side, draw) {
+    if (!this.baked.has(key)) this.baked.set(key, this.bake(side, draw))
+    return this.baked.get(key)
+  }
+
   ally({ color, old, heading }) {
     const directed = heading != null
-    const key = `${color} ${old} ${directed}`
-    if (!this.allies.has(key)) this.allies.set(key, this.bake(DROP, context => paintAlly(context, { color, old, directed })))
-    return this.allies.get(key)
+    return this.once(`${color} ${old} ${directed}`, DROP, context => paintAlly(context, { color, old, directed }))
+  }
+
+  vitals(vitals, side) {
+    return this.once(JSON.stringify([vitals.sign, vitals.paint, side]), side, context => paintVitals(context, vitals, side))
   }
 
   /** Рисунок своей метки приходит от автора позже самой метки. */
@@ -91,7 +101,7 @@ export class Scene {
 
   paint() {
     const { context, view } = this
-    if (this.ratio !== devicePixelRatio) this.loadSigns()
+    if (this.ratio !== devicePixelRatio) this.prepare()
     context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
     context.clearRect(0, 0, view.width, view.height)
     paintGrid(context, view)
@@ -122,13 +132,13 @@ export class Scene {
     }
     return groups.map(({ members }) => {
       const middle = axis => members.reduce((sum, unit) => sum + unit[axis], 0) / members.length
-      const worst = Math.max(...members.map(unit => WORST.indexOf(unit.item.vitals)))
-      const rank = this.isSelected(members[0].item) ? 9 : members[0].item.pale ? -1 : worst
-      return { x: middle('x'), y: middle('y'), members: members.map(unit => unit.item), vitals: WORST[worst], rank }
+      const worst = members.map(unit => unit.item.vitals).reduce((a, b) => (severity(b) > severity(a) ? b : a))
+      const rank = this.isSelected(members[0].item) ? 9 : members[0].item.pale ? -1 : severity(worst)
+      return { x: middle('x'), y: middle('y'), members: members.map(unit => unit.item), worst, rank }
     })
   }
 
-  paintUnit({ x, y, members, vitals }) {
+  paintUnit({ x, y, members, worst }) {
     const { context } = this
     const [unit] = members
     context.save()
@@ -136,15 +146,21 @@ export class Scene {
     if (unit.pale) context.globalAlpha = PALE
     if (this.isSelected(unit)) this.paintRing(31)
     if (members.length > 1) {
-      circle(context, 22.5, '#141616', wordsColor(vitals), 3)
+      circle(context, 22.5, PANEL, TEXT, 3)
       write(context, String(members.length), '600 20px "Fira Sans Condensed"', TEXT)
+      if (worst.id !== ALIVE) {
+        context.translate(CORNER, -CORNER)
+        // Отделяет знак от круга под ним.
+        circle(context, BADGE / 2 - 1, OUTLINE, OUTLINE, 2)
+        this.stamp(this.vitals(worst, BADGE - 4), BADGE - 4)
+      }
     } else {
       const turn = ((unit.heading ?? 0) * Math.PI) / 180
       context.rotate(turn)
       this.stamp(this.ally(unit), DROP)
       // Знак состояния всегда стоит ровно.
       context.rotate(-turn)
-      if (unit.vitals !== 'alive') this.stamp(this.images.get(`unit_${unit.vitals}`), VITALS)
+      if (unit.vitals.id !== ALIVE) this.stamp(this.vitals(unit.vitals, VITALS), VITALS)
     }
     context.restore()
   }

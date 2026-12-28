@@ -3,6 +3,7 @@
 //! Ядро не трогает железо, поэтому в телефоне и в симуляторе работает один и тот же код.
 
 mod api;
+mod buttons;
 mod engine;
 mod game;
 mod hex;
@@ -11,9 +12,11 @@ mod server;
 mod snapshot;
 mod tracker;
 
-pub use api::{Action, Event, Fix, MapPlace, MarkerType, Now, Outcome, Query, Refusal, VitalsType};
+pub use api::{Action, Event, Fix, MapPlace, MarkerType, Now, Outcome, PaintType, Query, Refusal};
+pub use buttons::standard_vitals;
 pub use engine::{Engine, EngineError, Role};
 pub use snapshot::{
     Answer, CodeSnapshot, GameCard, GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, Place,
-    PlayerSnapshot, RecordingSnapshot, ServerCardSnapshot, ServerSnapshot, Snapshot, TrackCard, TrackPointSnapshot, TrailSnapshot,
+    PlayerSnapshot, RecordingSnapshot, ServerCardSnapshot, ServerSnapshot, Snapshot, TrackCard, TrackPointSnapshot, TrackSnapshot,
+    TrailSnapshot, VitalsSnapshot,
 };

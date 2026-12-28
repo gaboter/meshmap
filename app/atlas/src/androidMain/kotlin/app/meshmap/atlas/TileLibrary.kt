@@ -25,10 +25,10 @@ import kotlinx.coroutines.launch
 import okhttp3.Call
 
 /** Офлайн-карты. Области качаются по одной и не торопясь: сервер бесплатный, один на всех. */
-public class TileLibrary(context: Context, private val scope: CoroutineScope) : OfflineMaps {
+public class TileLibrary(context: Context, private val scope: CoroutineScope, version: String) : OfflineMaps {
 
     private val store = TileStore(context)
-    private val network = TileNetwork(store, File(context.cacheDir, "tiles"))
+    private val network = TileNetwork(store, File(context.cacheDir, "tiles"), "meshmap/$version")
     private val settings = context.getSharedPreferences("tiles", Context.MODE_PRIVATE)
     private val states = MutableStateFlow<Map<Long, RegionState>>(emptyMap())
     private val stored = MutableStateFlow<List<StoredRegion>>(emptyList())

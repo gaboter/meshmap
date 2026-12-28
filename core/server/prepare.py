@@ -19,11 +19,11 @@ GLYPHS = ROOT / "app/map/src/androidMain/assets/map/glyphs/fira_sans_condensed_r
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 
 # Значки одного цвета: цвет им даёт текст рядом.
-GLYPH_NAMES = """back close code done eye eye_off forward help history layers link locate map minus move pause people
-play plus refresh search server status trash undo""".split()
+GLYPH_NAMES = """back battery bolt clock close code dead done download drop eye eye_off flag forward help history home key
+layers link locate map minus move mug no_internet pause people play plus refresh search server shield status tent trash undo wounded""".split()
 # Знаки, у которых цвет несёт смысл.
-SIGN_NAMES = """unit_ally unit_ally_old unit_wounded unit_dead marker_infantry marker_vehicle marker_mortar marker_sniper
-marker_danger marker_rally marker_medic marker_ammo""".split()
+SIGN_NAMES = """marker_infantry marker_vehicle marker_mortar marker_sniper marker_danger marker_rally marker_medic
+marker_ammo""".split()
 
 
 def color(value):
@@ -59,10 +59,6 @@ def make_icons():
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 {0} {0}">{1}</svg>\n'
     for name in SIGN_NAMES:
         (signs / f"{name}.svg").write_text(svg.format(*shapes(name, own_color=True)), "utf-8")
-    # Боец, про которого неизвестно, куда он идёт: тот же цвет, но без носика.
-    still = '<circle cx="16" cy="16" r="8" fill="{0}" stroke="#0B0D0D" stroke-width="6"/><circle cx="16" cy="16" r="8" fill="{0}" stroke="#5BB8F5" stroke-width="2"/>'
-    for name, fill in {"unit_ally_still": "#5BB8F5", "unit_ally_old_still": "#0B0D0D"}.items():
-        (signs / f"{name}.svg").write_text(svg.format(32, still.format(fill)), "utf-8")
 
 
 def make_map():
@@ -94,10 +90,8 @@ def copy_rest(maplibre):
         shutil.copy(ROOT / f"app/map/src/commonMain/composeResources/drawable/background_{name}.webp", backgrounds / f"{name}.webp")
 
     logo = fresh("logo")
-    shutil.copy(ROOT / "design/logo/lockup.svg", logo)
-    # Поля вокруг знака нужны телефону, а здесь он стоит в ряду с кнопками.
-    mark = (ROOT / "design/logo/mark.svg").read_text("utf-8")
-    (logo / "mark.svg").write_text(mark.replace("0 0 108 108", "27.6 29.4 51 51"), "utf-8")
+    for name in ("lockup", "mark"):
+        shutil.copy(ROOT / f"design/logo/{name}.svg", logo)
     shutil.copy(HERE / "meshmap.ico", logo / "meshmap.ico")
 
     vendor = fresh("vendor")

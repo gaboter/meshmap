@@ -163,7 +163,7 @@ public fun Tile(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(glyph, if (large) Size.iconLarge else 28.dp, content)
-        Label(text, style = if (large) MeshmapTheme.type.strong else MeshmapTheme.type.button, color = content, maxLines = 2, align = TextAlign.Center)
+        TileLabel(text, if (large) MeshmapTheme.type.strong else MeshmapTheme.type.button, content)
     }
 }
 
@@ -353,7 +353,7 @@ public fun CheckBox(checked: Boolean, modifier: Modifier = Modifier) {
 /** Подпись над полем или группой строк. */
 @Composable
 public fun Caption(text: String, modifier: Modifier = Modifier) {
-    Label(text, modifier.padding(vertical = Space.xs), MeshmapTheme.type.caption, MeshmapTheme.colors.textSecondary)
+    Label(text, modifier.padding(vertical = 7.dp), MeshmapTheme.type.caption, MeshmapTheme.colors.textSecondary)
 }
 
 /** Поле поиска. Пока ищем, вместо крестика крутится стрелка. Поверх карты ему нужна тень: [mapShadow]. */

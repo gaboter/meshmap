@@ -22,7 +22,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 
 /** Стоит между картой и интернетом: сначала ищет плитку в телефоне, потом на сервере. */
-internal class TileNetwork(private val store: TileStore, cacheFolder: File) : Interceptor, Coverage {
+internal class TileNetwork(private val store: TileStore, cacheFolder: File, private val userAgent: String) : Interceptor, Coverage {
 
     /** Сохранять ли то, что игрок просто посмотрел. */
     @Volatile
@@ -48,7 +48,7 @@ internal class TileNetwork(private val store: TileStore, cacheFolder: File) : In
     override fun has(source: TileSource, tile: TileId): Boolean = (source to tile) in loaded
 
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request().newBuilder().header("User-Agent", USER_AGENT).build()
+        val request = chain.request().newBuilder().header("User-Agent", userAgent).build()
         val (layer, tile) = find(request.url) ?: return chain.proceed(request)
         store.read(layer, tile)?.let { data ->
             remember(layer, tile, on = true)
@@ -72,7 +72,7 @@ internal class TileNetwork(private val store: TileStore, cacheFolder: File) : In
     /** Скачивает плитку для области. `null`: на этом месте пусто. */
     fun download(layer: Layer, tile: TileId): ByteArray? {
         val url = "$SERVER/${layer.path}/${tile.zoom}/${tile.x}/${tile.y}"
-        direct.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute().use { response ->
+        direct.newCall(Request.Builder().url(url).header("User-Agent", userAgent).build()).execute().use { response ->
             return when (response.code) {
                 HTTP_OK -> response.body?.bytes()
                 HTTP_EMPTY, HTTP_NOT_FOUND -> null
@@ -123,7 +123,6 @@ internal class TileNetwork(private val store: TileStore, cacheFolder: File) : In
     private companion object {
         const val HOST = "tiles.versatiles.org"
         const val SERVER = "https://$HOST/tiles"
-        const val USER_AGENT = "meshmap/0.1"
         const val TIMEOUT_S = 15L
         const val TEMPORARY_BYTES = 30L * 1024 * 1024
         const val VIEWED_LIMIT = 500L * 1024 * 1024

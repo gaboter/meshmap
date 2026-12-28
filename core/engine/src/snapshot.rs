@@ -1,18 +1,45 @@
-use serde::Serialize;
+use meshmap_proto::{Look, VitalsId};
+use serde::{Deserialize, Serialize};
 
-use crate::api::{MapPlace, MarkerType, VitalsType};
+use crate::api::{MapPlace, MarkerType, PaintType};
 
 /// Всё, что нужно экрану. Время везде в миллисекундах Unix, возраст считает интерфейс.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub callsign: Option<String>,
+    /// Мои кнопки состояния по порядку.
+    pub buttons: Vec<VitalsSnapshot>,
+    /// Убранные «Жив», «Ранен» и «Мёртв»: их можно вернуть.
+    pub removed_buttons: Vec<VitalsSnapshot>,
     pub game: Option<GameSnapshot>,
     /// Прошлые игры, новые сверху.
     pub games: Vec<GameCard>,
     pub recording: RecordingSnapshot,
     /// Готовые треки, новые сверху. Того, что пишется сейчас, здесь нет.
     pub tracks: Vec<TrackCard>,
+}
+
+/// Состояние вместе с его видом.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VitalsSnapshot {
+    /// 0 жив, 1 ранен, 2 мёртв, дальше у каждого игрока свои.
+    pub id: u16,
+    pub title: String,
+    /// Номер значка в приложении.
+    pub sign: u8,
+    pub paint: PaintType,
+}
+
+impl VitalsSnapshot {
+    pub(crate) fn new(id: VitalsId, look: Look) -> Self {
+        Self { id: id.0, title: look.title, sign: look.sign, paint: look.paint.into() }
+    }
+
+    pub(crate) fn look(&self) -> Look {
+        Look { title: self.title.clone(), sign: self.sign, paint: self.paint.into() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -38,7 +65,7 @@ pub struct TrackCard {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Answer {
-    Track(Vec<TrackPointSnapshot>),
+    Track(TrackSnapshot),
     Picture(Option<String>),
     Links(LinksSnapshot),
     /// `None`: это не код отряда и не ссылка на сервер.
@@ -84,10 +111,18 @@ pub struct ServerSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TrackSnapshot {
+    /// Все состояния, какие могут встретиться в точках.
+    pub looks: Vec<VitalsSnapshot>,
+    pub points: Vec<TrackPointSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TrackPointSnapshot {
     pub at: u64,
     pub place: Place,
-    pub vitals: VitalsType,
+    pub vitals: u16,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
@@ -198,11 +233,10 @@ pub struct Place {
 pub struct PlayerSnapshot {
     pub id: u32,
     pub callsign: Option<String>,
-    /// Номер цвета в палитре. Больше её длины быть может: номера идут по кругу.
-    pub color: u8,
+    pub color: PaintType,
     /// Компьютер отряда, а не человек.
     pub server: bool,
-    pub vitals: VitalsType,
+    pub vitals: VitalsSnapshot,
     pub vitals_since: Option<u64>,
     pub place: Option<Place>,
     /// Куда человек идёт. `None`: пока неизвестно.
@@ -226,7 +260,9 @@ pub struct PlayerSnapshot {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrailSnapshot {
-    pub vitals: VitalsType,
+    pub vitals: u16,
+    /// Цвет состояния. `None`: человек жив, и след его собственного цвета.
+    pub paint: Option<PaintType>,
     pub points: Vec<Place>,
 }
 
@@ -243,7 +279,5 @@ pub struct MarkerSnapshot {
     pub picture: Option<String>,
     pub place: Place,
     pub author_callsign: Option<String>,
-    pub created_at: u64,
-    pub prolonged_at: u64,
     pub expires_at: u64,
 }

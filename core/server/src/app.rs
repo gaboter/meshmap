@@ -111,7 +111,7 @@ struct Work {
     addresses: Vec<String>,
     /// Игра, которой уже назвали нынешние адреса.
     announced: Option<i64>,
-    /// Прежняя ссылка больше не работает, новую ещё не скопировали.
+    /// Ссылка, которую отряд получил раньше, больше не работает, а новую ещё не скопировали.
     link_changed: bool,
     /// Счётчик на момент запуска: на странице видно только эту работу.
     before: TrafficNow,
@@ -135,7 +135,7 @@ pub struct Problem(pub String);
 impl From<Refused> for Problem {
     fn from(refused: Refused) -> Self {
         Self(match refused {
-            Refused::By(Refusal::GameEnded) => "Отряд больше не действует.".into(),
+            Refused::By(Refusal::GameEnded) => "Отряд больше не действует".into(),
             _ => "Не получилось. Подробности в журнале.".into(),
         })
     }
@@ -259,7 +259,7 @@ impl App {
         }
         match *self.gate.lock().unwrap() {
             // Телефон из этой сети уже дошёл, значит, правила мы поняли неверно.
-            _ if self.phones.came().by_wifi => Reach::Clear,
+            _ if self.phones.had_wifi() => Reach::Clear,
             Gate::Open => Reach::Clear,
             Gate::NoRule => Reach::NoRule,
             Gate::Forbidden => Reach::Forbidden,
@@ -275,7 +275,7 @@ impl App {
 
     pub async fn create_squad(self: &Arc<Self>, name: &str, computer: &str) -> Result<(), Problem> {
         let _turn = self.turn.lock().await;
-        let name = tidy(name).ok_or_else(|| Problem("Придумайте название.".into()))?;
+        let name = tidy(name).ok_or_else(|| Problem("Придумайте название".into()))?;
         let callsign = tidy(computer).unwrap_or_else(|| DEFAULT_CALLSIGN.into());
         self.leave_now().await?;
         self.core.request(Event::SetCallsign { callsign }).await?;
@@ -336,13 +336,16 @@ impl App {
 
     /// Новую ссылку скопировали, напоминать больше не о чем.
     pub fn link_seen(&self) {
+        if let (Some(game), Some(first)) = (self.game(), self.addresses().first()) {
+            self.remember_link(game.id, first);
+        }
         self.work.lock().unwrap().link_changed = false;
         self.changes.send_replace(());
     }
 
     /// Просит Windows пускать телефоны. Соглашается или отказывается человек в её окне.
     pub async fn allow_phones(&self) -> Result<(), Problem> {
-        let port = self.door.port().ok_or_else(|| Problem("Сначала запустите сервер.".into()))?;
+        let port = self.door.port().ok_or_else(|| Problem("Сначала запустите сервер".into()))?;
         let answer = tokio::task::spawn_blocking(move || firewall::ask(port)).await;
         self.look_at_firewall().await;
         match answer.map_err(std::io::Error::other).and_then(|answer| answer) {
@@ -418,10 +421,11 @@ impl App {
             };
         }
         self.settings.change(|values| values.running = true);
-        self.announce().await;
+        // Сначала туннель: пока он поднимается, прежняя ссылка ещё может заработать.
         if settings.tunnel_on {
             self.start_tunnel();
         }
+        self.announce().await;
         journal::info(Part::Server, "server_started", "Сервер запущен", &[("port", &port)]);
         self.changes.send_replace(());
         Ok(())
@@ -510,20 +514,42 @@ impl App {
     async fn announce(&self) {
         let Some(game) = self.game().filter(|_| self.is_running()) else { return };
         let card = self.card();
+        let link_changed = self.is_link_lost(game.id, &card.addresses);
         {
             let mut work = self.work.lock().unwrap();
+            if std::mem::replace(&mut work.link_changed, link_changed) != link_changed {
+                self.changes.send_replace(());
+            }
             if work.announced == Some(game.id) && work.addresses == card.addresses {
                 return;
             }
-            let lost = work.addresses.first().is_some_and(|link| !card.addresses.contains(link));
-            work.link_changed |= lost;
             work.announced = Some(game.id);
             work.addresses.clone_from(&card.addresses);
             let count = card.addresses.len();
-            journal::info(Part::Server, "addresses", "Адреса для телефонов", &[("count", &count), ("oldLinkLost", &lost)]);
+            journal::info(Part::Server, "addresses", "Адреса для телефонов", &[("count", &count), ("oldLinkLost", &link_changed)]);
         }
         let _ = self.core.request(Event::AnnounceServer { code: Code { invite: None, server: Some(card) }.encode() }).await;
         self.changes.send_replace(());
+    }
+
+    /// Проверяет, работает ли ссылка, которую отряд уже получил. Пока работает, запоминает нынешнюю.
+    fn is_link_lost(&self, game: i64, addresses: &[String]) -> bool {
+        // Туннель ещё поднимается и может вернуться на прежний адрес.
+        let (Some(first), false) = (addresses.first(), self.tunnel.is_rising()) else { return self.link_changed() };
+        let known = self.settings.get().links.remove(&game);
+        if known.as_ref().is_some_and(|known| !addresses.contains(known)) {
+            return true;
+        }
+        // Без сети остаётся только адрес самого компьютера, такую ссылку никому не присылают.
+        let useful = self.host.is_loopback() || !first.starts_with("http://127.");
+        if useful && known.as_ref() != Some(first) {
+            self.remember_link(game, first);
+        }
+        false
+    }
+
+    fn remember_link(&self, game: i64, address: &str) {
+        self.settings.change(|values| drop(values.links.insert(game, address.to_owned())));
     }
 }
 

@@ -65,17 +65,17 @@ public fun AddMarkerScreen(
     Screen("Добавить метку", onBack) {
         ScrollColumn {
             Card(Glyph.Picture, "Своя картинка", "PNG, JPG, WebP до 5 МБ", pickPicture)
-            Card(Glyph.Wheel, "Набор меток", "Файл из meshmap", pickKit)
+            Card(Glyph.Wheel, "Набор меток", "Метки от игрока", pickKit)
         }
     }
     if (problem != null) {
         val (title, text) = when (problem) {
-            FileProblem.TooBig -> "Картинка слишком большая" to "Нужна до 5 МБ."
-            FileProblem.NotPicture -> "Картинка не открылась" to "Нужна PNG, JPG или WebP."
+            FileProblem.TooBig -> "Изображение слишком большое" to "Нужно до 5 МБ."
+            FileProblem.NotPicture -> "Изображение не открылось" to "Поддерживаются только PNG, JPG, WebP"
             FileProblem.NotKit -> "Это не набор меток" to "Нужен файл, которым поделились из meshmap."
         }
-        val again = { onForgetProblem(); if (problem == FileProblem.NotKit) pickKit() else pickPicture() }
-        Dialog(title, text, "Выбрать другой файл", again, onForgetProblem)
+        val (another, pick) = if (problem == FileProblem.NotKit) "Выбрать другой файл" to pickKit else "Выбрать другое" to pickPicture
+        Dialog(title, text, another, { onForgetProblem(); pick() }, onForgetProblem)
     }
 }
 

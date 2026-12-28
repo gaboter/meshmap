@@ -39,7 +39,7 @@ public fun SquadsScreen(squads: List<GameCard>, onResume: (GameCard) -> Unit, on
 
     deleting?.let { squad ->
         Dialog(
-            title = "Удалить ${squad.name}?",
+            title = "Удалить «${squad.name}»?",
             text = if (squad.canResume) "Вернуться можно будет только по коду отряда. Треки останутся." else "Треки останутся.",
             confirm = "Удалить",
             onConfirm = { onDelete(squad); deleting = null },

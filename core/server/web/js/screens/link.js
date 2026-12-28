@@ -2,24 +2,23 @@
 import { post, wish } from '../lib/api.js'
 import { change, state, tell } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
-import { Button, Hint, IconButton, QrCode } from '../ui/controls.js'
+import { Button, IconButton, QrCode } from '../ui/controls.js'
 
 export async function copyLink() {
   await navigator.clipboard.writeText(state.server.link)
   if (state.server.linkChanged) post('/api/server/link-seen').catch(() => {})
-  tell('Ссылка скопирована.')
+  tell('Ссылка скопирована')
 }
 
 /** Код и ссылка вместе с честным ответом, дойдёт ли по ним телефон. Нерабочий код не показываем. */
 export function Invitation(side) {
-  const { reach, qr, link, hadPhones } = state.server
+  const { reach, qr, link } = state.server
   if (reach === 'onlyHere') return Obstacle('Телефоны сюда не попадут', 'Сервер виден только этому компьютеру. Подключите его к Wi-Fi или к роутеру кабелем, и код появится.')
   return [
     (reach === 'noRule' || reach === 'forbidden') && Closed(reach),
     QrCode(qr, side),
     h('div', { class: 'options' }, Button('Скопировать ссылку', 'link', copyLink, { kind: 'main', disabled: !link }),
       IconButton('code', 'Код на весь экран', () => change({ fullCode: true }), { kind: 'middle' })),
-    !hadPhones && Hint('Ни один телефон ещё не подключался.'),
   ]
 }
 
@@ -34,7 +33,7 @@ const Closed = reach =>
 
 async function allow() {
   change({ asking: true })
-  if (await wish(post('/api/server/allow-phones'))) tell('Теперь телефоны из этой сети могут подключиться.')
+  if (await wish(post('/api/server/allow-phones'))) tell('Теперь телефоны из этой сети могут подключиться')
   change({ asking: false })
 }
 
@@ -43,4 +42,4 @@ export const FullCode = () =>
   h('div', { class: 'fullcode', key: 'fullcode' },
     IconButton('close', 'Закрыть', () => change({ fullCode: false }), { kind: 'large', big: true }),
     QrCode(state.server.qr, Math.min(800, innerHeight - 160)),
-    'Настройки → Сервер → Сканировать код')
+    'Настройки → Отряд → Сервер')

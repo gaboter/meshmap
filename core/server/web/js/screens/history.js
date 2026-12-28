@@ -1,12 +1,13 @@
 // С8–С8в: где кто был.
-import { day, duration, length, plural } from '../lib/format.js'
+import { day, duration, length, plural, time } from '../lib/format.js'
 import { change, openTab, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
 import { playback, SPANS, SPEEDS } from '../history/playback.js'
 import { Scale } from '../history/scale.js'
 import { stage } from '../map/stage.js'
 import { fromPlane } from '../lib/geo.js'
-import { Button, Hint, IconButton, Metrics, Search, Title, Toggle, UnitIcon, vitalsTitle } from '../ui/controls.js'
+import { Button, Hint, IconButton, Metrics, Search, Title, Toggle } from '../ui/controls.js'
+import { ALIVE, VitalsIcon } from '../ui/vitals.js'
 import { matches } from './players.js'
 
 /** С этого размера отряда важно, сколько в нём людей. */
@@ -19,12 +20,13 @@ export function History() {
   const count = walkers.length > BIG_SQUAD ? `, ${plural(walkers.length, 'игрок', 'игрока', 'игроков')}` : ''
   const title = Title('История', start ? `${state.game.name}${count}, ${day(start)}` : state.game.name)
   if (!playback.day) return title
-  if (isEmpty()) return [title, h('p', { class: 'hint' }, 'За этот день сервер не получил ни одной точки. История пишется, пока сервер запущен.')]
+  const search = Search('Найти игрока', state.search, search => change({ search }))
+  if (isEmpty()) return [title, search, Hint('За этот день данных нет. История пишется, пока сервер запущен.')]
   const allHidden = walkers.every(walker => hidden.has(walker.id) || !walker.track)
   const turnAll = () => playback.set({ hidden: new Set(allHidden ? [] : walkers.map(walker => walker.id)) })
   return [
     title,
-    Search('Найти игрока', state.search, search => change({ search })),
+    search,
     Hint('Длина следа'),
     h('div', { class: 'options' }, SPANS.map(([text, span]) =>
       Button(text, null, () => playback.set({ span }), { kind: playback.span === span ? 'main' : '', more: 'low' }))),
@@ -33,14 +35,11 @@ export function History() {
   ]
 }
 
-/** Знак на этот час. До первой точки места ещё нет, и знак пустой. */
-const Sign = walker => UnitIcon(walker.at(playback.at) ?? { ...walker.vitalsAt(playback.at), color: walker.color, old: true })
-
 function Row(walker) {
   const shown = !!walker.track && !playback.hidden.has(walker.id)
   return h('div', { key: walker.id, class: `person shown-row ${shown ? '' : 'hidden'} ${state.selected?.player === walker.id ? 'on' : ''}` },
-    h('button', { class: 'open', onClick: () => choose(walker) }, Sign(walker), h('span', { class: 'name' }, walker.name),
-      h('span', { class: 'age' }, walker.track ? length(walker.path) : 'Точек нет')),
+    h('button', { class: 'open', onClick: () => choose(walker) }, VitalsIcon(walker.vitalsAt(playback.at).vitals), h('span', { class: 'name' }, walker.name),
+      h('span', { class: 'age' }, walker.track ? length(walker.path) : 'Нет данных')),
     IconButton(shown ? 'eye' : 'eye-off', `${shown ? 'Скрыть' : 'Показать'} ${walker.name}`, () => playback.setHidden(walker.id, shown), { kind: 'plain', disabled: !walker.track }))
 }
 
@@ -59,14 +58,13 @@ export function WalkerCard(walker) {
     playback.set({ only: false, follow: false })
     change({ selected: null })
   }
-  const at = since != null && new Date(playback.start + since * 1000)
   return h('section', { class: 'card', key: 'walker' },
-    h('div', { class: 'head' }, Sign(walker),
+    h('div', { class: 'head' }, VitalsIcon(vitals),
       h('div', { class: 'words' }, h('h2', null, walker.name),
-        vitals !== 'alive' && at && Hint(`${vitalsTitle(vitals)} в ${at.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}`)),
+        vitals.id !== ALIVE && Hint(`${vitals.title} в ${time(playback.start + since * 1000)}`)),
       IconButton('close', 'Закрыть', close)),
     Metrics([
-      ['Путь за день', walker.track ? length(walker.path) : 'Точек нет'],
+      ['Путь за день', walker.track ? length(walker.path) : 'Нет данных'],
       ['Скорость', now ? `${Math.round(now.speed * 3.6)} км/ч` : 'Ещё не было'],
       ['Не было связи', walker.silent ? duration(walker.silent * 1000) : 'Был всегда'],
     ]),

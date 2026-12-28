@@ -24,7 +24,8 @@ public fun Modifier.panel(shape: Shape = RoundedCornerShape(Radius.panel)): Modi
 
 /** Кнопка или плашка, которая лежит прямо на карте. Днём она светлее шторок. */
 @Composable
-public fun Modifier.floating(shape: Shape = RoundedCornerShape(Radius.panel)): Modifier = surface(shape, MeshmapTheme.colors.float)
+public fun Modifier.floating(shape: Shape = RoundedCornerShape(Radius.panel), color: Color = MeshmapTheme.colors.float): Modifier =
+    surface(shape, color)
 
 /** Две тени всего, что лежит поверх карты. */
 @Composable

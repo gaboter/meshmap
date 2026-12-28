@@ -52,8 +52,7 @@ class Stage {
     this.tracks.shown = lines
     if (playback.follow) {
       const place = playback.selected?.at(playback.at)
-      // Мышь важнее: пока карту тянут, она не вырывается из руки.
-      if (place && !this.view.map.dragPan.isActive()) this.view.follow(place)
+      if (place) this.view.follow(place)
     }
     moveThumb()
     this.view.repaint()
@@ -108,6 +107,8 @@ class Stage {
     map.on('contextmenu', event => {
       if (state.game && state.tab !== 'history' && !view.tool) change({ wheel: { x: event.point.x, y: event.point.y, lngLat: event.lngLat } })
     })
+    // Мышь важнее: карта не вырывается из руки и больше ни за кем не идёт.
+    map.on('dragstart', () => playback.follow && playback.set({ follow: false }))
     map.on('movestart', () => state.wheel && change({ wheel: null }))
     map.on('mousemove', event => {
       const { tool } = view

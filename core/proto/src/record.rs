@@ -46,18 +46,21 @@ pub enum CellKind {
     Profile = 4,
     /// «Этот игрок соединился со мной тогда-то». Себе время входа никто не назначает.
     Vouch = 5,
-    /// Новый код отряда, отдельно зашифрованный для каждого, кто остаётся.
-    KeyChange = 6,
     /// Рисунок своей метки.
     Picture = 7,
     /// Сервер отряда. Действует самая свежая запись, кто бы её ни сделал.
     Server = 8,
+    /// Новый код отряда, отдельно зашифрованный для каждого, кто остаётся. Большому отряду он уходит частями.
+    // Номер 6 был у прежней смены кода, которая шла одной записью.
+    KeyChange = 9,
+    /// Вид одного состояния: своего или переделанного.
+    Look = 10,
 }
 
 impl CellKind {
     /// Таких ячеек у игрока бывает много, их различает номер.
     fn has_slot(self) -> bool {
-        matches!(self, Self::Marker | Self::Extension | Self::Vouch | Self::Picture)
+        matches!(self, Self::Marker | Self::Extension | Self::Vouch | Self::Picture | Self::KeyChange | Self::Look)
     }
 
     /// Длина зашифрованных данных, если она у всех записей этого вида одна. Тогда по сети она не идёт.
@@ -77,9 +80,10 @@ impl TryFrom<u8> for CellKind {
             3 => Ok(Self::Position),
             4 => Ok(Self::Profile),
             5 => Ok(Self::Vouch),
-            6 => Ok(Self::KeyChange),
             7 => Ok(Self::Picture),
             8 => Ok(Self::Server),
+            9 => Ok(Self::KeyChange),
+            10 => Ok(Self::Look),
             other => Err(DecodeError::UnknownValue(other)),
         }
     }

@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use meshmap_crypto::{open_envelope, random_bytes, Envelope, SquadKeys};
-use meshmap_proto::{CellKey, CellKind, KeyChange, PlayerId, Record, Stamp};
+use meshmap_proto::{CellKey, CellKind, KeyChange, PlayerId, Record, SealedKey, Stamp};
 
 use crate::captain::{elect, Member, SILENCE_SECS};
 use crate::world::{Body, World};
@@ -21,11 +21,11 @@ pub enum KeyNews {
     Rival { removed: Vec<PlayerId> },
 }
 
-/// Новый код вместе с записью, которая разнесёт его по отряду.
+/// Новый код вместе с записями, которые разнесут его по отряду.
 pub struct NewCode {
     pub secret: [u8; 32],
     pub epoch: u16,
-    pub record: Record,
+    pub records: Vec<Record>,
 }
 
 /// Чем меньше, тем раньше вошёл.
@@ -62,11 +62,7 @@ impl World {
             })
             .max_by_key(|(author, _, change)| (change.epoch, Reverse(rank(*author))));
         if let Some((_, _, change)) = newest {
-            let mine = change.keys.iter().find(|(player, _)| *player == self.me());
-            return match mine.and_then(|(_, sealed)| open_envelope(&self.me, &change.ephemeral, sealed)) {
-                Some(secret) => KeyNews::Fresh { secret, epoch: change.epoch },
-                None => KeyNews::LockedOut,
-            };
+            return self.read_letter(change);
         }
         let rival = others()
             .filter(|(author, _, change)| {
@@ -85,13 +81,31 @@ impl World {
         }
     }
 
+    /// Ищет в новом коде ключ для меня. Исключён я, только если его нет ни в одной из частей.
+    fn read_letter(&self, change: &KeyChange) -> KeyNews {
+        let parts = || self.changes().map(|(.., part)| part).filter(|part| part.tag == change.tag);
+        let secret = parts()
+            .find_map(|part| part.key_for(self.me()))
+            .and_then(|sealed| open_envelope(&self.me, &change.ephemeral, sealed));
+        match secret {
+            Some(secret) => KeyNews::Fresh { secret, epoch: change.epoch },
+            None if parts().count() < usize::from(change.parts) => KeyNews::Nothing,
+            None => KeyNews::LockedOut,
+        }
+    }
+
+    /// Есть ли в этой записи о смене кода ключ для игрока.
+    pub fn has_letter(&self, key: &CellKey, player: PlayerId) -> bool {
+        matches!(self.cells.get(key).map(|cell| &cell.body), Some(Body::KeyChange(change)) if change.key_for(player).is_some())
+    }
+
     /// Создаёт новый код и сразу переходит на него. Исключённые его не получат.
     pub fn change_code(&mut self, remove: &[PlayerId], now: Stamp) -> NewCode {
         let secret: [u8; 32] = random_bytes();
         let epoch = self.changes().map(|(_, _, change)| change.epoch).fold(self.epoch, u16::max) + 1;
         let removed: HashSet<PlayerId> = self.removed.iter().chain(remove).copied().filter(|id| *id != self.me()).collect();
         let envelope = Envelope::new();
-        let keys = self
+        let mut keys: Vec<(PlayerId, SealedKey)> = self
             .cells
             .iter()
             .filter(|(key, _)| !removed.contains(&key.author))
@@ -100,18 +114,27 @@ impl World {
                 _ => None,
             })
             .collect();
-        let change = KeyChange {
+        keys.sort_unstable_by_key(|(player, _)| *player);
+        let parts = keys.chunks(KeyChange::KEYS_PER_PART);
+        let whole = KeyChange {
             public_key: self.my_public_key(),
             epoch,
             tag: SquadKeys::derive(&secret).tag(),
             ephemeral: envelope.public_key(),
+            parts: parts.len() as u16,
             removed: removed.into_iter().collect(),
-            keys,
+            keys: Vec::new(),
         };
-        let plain = change.encode();
-        let record = self.publish(CellKind::KeyChange, 0, Body::KeyChange(change), plain, now);
+        let records = parts
+            .enumerate()
+            .map(|(slot, keys)| {
+                let part = KeyChange { keys: keys.to_vec(), ..whole.clone() };
+                let plain = part.encode();
+                self.publish(CellKind::KeyChange, slot as u16, Body::KeyChange(part), plain, now)
+            })
+            .collect();
         self.adopt_key(&secret, epoch);
-        NewCode { secret, epoch, record }
+        NewCode { secret, epoch, records }
     }
 
     pub(crate) fn removed_by_current_code(&self) -> HashSet<PlayerId> {
@@ -182,21 +205,25 @@ impl World {
 mod tests {
     use super::*;
     use meshmap_crypto::{Identity, Invite};
-    use meshmap_proto::Profile;
+    use meshmap_proto::{Paint, Profile};
+
+    use crate::Merge;
 
     fn at(secs: u32) -> Stamp {
         Stamp::from_secs(secs)
     }
 
+    fn invite() -> Invite {
+        Invite::first([7; 32], Identity::from_secret(&[1; 32]).public_key(), 0, 0, String::new())
+    }
+
     /// Отряд, в котором все всё друг о друге знают. Первый его создал.
     fn squad<const N: usize>() -> [World; N] {
-        let founder = Identity::from_secret(&[1; 32]).public_key();
-        let invite = Invite::first([7; 32], founder, 0, 0, String::new());
         let mut worlds: [World; N] =
-            std::array::from_fn(|index| World::new(&invite, Identity::from_secret(&[index as u8 + 1; 32])));
+            std::array::from_fn(|index| World::new(&invite(), Identity::from_secret(&[index as u8 + 1; 32])));
         for index in 0..N {
             let public_key = worlds[index].my_public_key();
-            let profile = Profile { public_key, joined: at(index as u32), left: false, server: false, callsign: String::new(), color: None };
+            let profile = Profile { public_key, joined: at(index as u32), left: false, server: false, callsign: String::new(), paint: Paint::Ready(0) };
             let record = worlds[index].publish_profile(profile, at(100));
             spread(&mut worlds, &record);
         }
@@ -206,6 +233,10 @@ mod tests {
             spread(&mut worlds, &record);
         }
         worlds
+    }
+
+    fn spread_all(worlds: &mut [World], records: &[Record]) {
+        records.iter().for_each(|record| spread(worlds, record));
     }
 
     fn spread(worlds: &mut [World], record: &Record) {
@@ -226,7 +257,7 @@ mod tests {
     fn early_date_written_by_the_newcomer_does_not_count() {
         let mut worlds = squad::<3>();
         let public_key = worlds[2].my_public_key();
-        let profile = Profile { public_key, joined: at(0), left: false, server: false, callsign: String::new(), color: None };
+        let profile = Profile { public_key, joined: at(0), left: false, server: false, callsign: String::new(), paint: Paint::Ready(0) };
         let record = worlds[2].publish_profile(profile, at(200));
         spread(&mut worlds, &record);
         let gone = worlds[0].profile_of(worlds[0].me()).unwrap().clone();
@@ -249,7 +280,7 @@ mod tests {
         let mut worlds = squad::<3>();
         let removed = worlds[2].me();
         let code = worlds[0].change_code(&[removed], at(300));
-        spread(&mut worlds, &code.record);
+        spread_all(&mut worlds, &code.records);
         assert!(matches!(follow(&mut worlds[1], at(301)), KeyNews::Fresh { epoch: 1, .. }));
         assert_eq!(follow(&mut worlds[2], at(301)), KeyNews::LockedOut);
         assert_eq!(worlds[1].players().len(), 2);
@@ -265,7 +296,7 @@ mod tests {
         let mut worlds = squad::<3>();
         let victim = worlds[0].me();
         let code = worlds[2].change_code(&[victim], at(300));
-        spread(&mut worlds, &code.record);
+        spread_all(&mut worlds, &code.records);
         assert_eq!(follow(&mut worlds[1], at(301)), KeyNews::Nothing);
         // Капитан слышал его только что, поэтому исключениям не верит, но собирает всех на новый код.
         assert_eq!(worlds[0].key_news(at(301)), KeyNews::Rival { removed: vec![] });
@@ -278,16 +309,70 @@ mod tests {
         let late = at(100 + SILENCE_SECS + 60);
         // Второй давно не слышал первого и сам исключил чужого.
         let code = worlds[1].change_code(&[spy], late);
-        worlds[2].merge(code.record.clone(), late);
-        worlds[0].merge(code.record, late);
+        for record in code.records {
+            worlds[2].merge(record.clone(), late);
+            worlds[0].merge(record, late);
+        }
         let KeyNews::Rival { removed } = worlds[0].key_news(late) else { panic!("капитан не заметил второго") };
         assert_eq!(removed, [spy]);
         let shared = worlds[0].change_code(&removed, late);
-        spread(&mut worlds, &shared.record);
+        spread_all(&mut worlds, &shared.records);
         for index in [1, 2] {
             assert!(matches!(follow(&mut worlds[index], late), KeyNews::Fresh { epoch: 2, .. }));
             assert_eq!(worlds[index].keys().tag(), worlds[0].keys().tag());
         }
         assert_eq!(follow(&mut worlds[3], late), KeyNews::LockedOut);
+    }
+
+    /// Отряд, в котором капитан знает ещё тысячу человек.
+    fn crowded() -> ([World; 3], usize) {
+        const CROWD: u32 = 1_000;
+        let mut worlds = squad::<3>();
+        for index in 0..CROWD {
+            let mut secret = [9; 32];
+            secret[..4].copy_from_slice(&index.to_be_bytes());
+            let mut fighter = World::new(&invite(), Identity::from_secret(&secret));
+            let public_key = fighter.my_public_key();
+            let profile = Profile { public_key, joined: at(200), left: false, server: false, callsign: String::new(), paint: Paint::Ready(0) };
+            let record = fighter.publish_profile(profile, at(200));
+            assert_eq!(worlds[0].merge(record, at(300)), Merge::Accepted);
+        }
+        (worlds, CROWD as usize + 3)
+    }
+
+    #[test]
+    fn code_reaches_everyone_in_a_big_squad() {
+        let (mut worlds, size) = crowded();
+        let removed = worlds[2].me();
+        let NewCode { records, .. } = worlds[0].change_code(&[removed], at(300));
+        assert_eq!(records.len(), (size - 1).div_ceil(KeyChange::KEYS_PER_PART));
+        assert!(records.iter().all(|record| record.encoded_len() < 5_000), "часть должна помещаться в кадр");
+
+        let friend = worlds[1].me();
+        let (mine, others): (Vec<_>, Vec<_>) = records.into_iter().partition(|record| worlds[0].has_letter(&record.key, friend));
+        assert_eq!(mine.len(), 1);
+        // Чужие части ещё не повод считать себя исключённым.
+        spread_all(&mut worlds, &others);
+        assert_eq!(follow(&mut worlds[1], at(301)), KeyNews::Nothing);
+        assert_eq!(follow(&mut worlds[2], at(301)), KeyNews::Nothing);
+        spread_all(&mut worlds, &mine);
+        assert!(matches!(follow(&mut worlds[1], at(301)), KeyNews::Fresh { epoch: 1, .. }));
+        assert_eq!(follow(&mut worlds[2], at(301)), KeyNews::LockedOut);
+        assert_eq!(worlds[1].keys().tag(), worlds[0].keys().tag());
+    }
+
+    #[test]
+    fn parts_of_a_previous_code_do_not_get_in_the_way() {
+        let (mut worlds, _) = crowded();
+        let first = worlds[0].change_code(&[], at(300));
+        spread_all(&mut worlds, &first.records);
+        follow(&mut worlds[1], at(301));
+        // Почти все вышли из списка, и новый код поместился в одну часть.
+        let crowd: Vec<PlayerId> = worlds[0].players().iter().map(|player| player.id).filter(|id| *id != worlds[1].me()).collect();
+        let second = worlds[0].change_code(&crowd, at(400));
+        assert_eq!(second.records.len(), 1);
+        spread_all(&mut worlds, &second.records);
+        assert!(matches!(follow(&mut worlds[1], at(401)), KeyNews::Fresh { epoch: 2, .. }));
+        assert_eq!(worlds[1].players().len(), 2);
     }
 }

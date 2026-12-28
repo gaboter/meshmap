@@ -28,7 +28,10 @@ impl Server {
     pub async fn new() -> Self {
         static LAST: AtomicU32 = AtomicU32::new(0);
         let number = LAST.fetch_add(1, Ordering::Relaxed);
-        Self::open(std::env::temp_dir().join(format!("meshmap-test-{}-{number}", std::process::id()))).await
+        let folder = std::env::temp_dir().join(format!("meshmap-test-{}-{number}", std::process::id()));
+        // Windows повторяет номера процессов, и там может лежать папка прошлого запуска.
+        let _ = std::fs::remove_dir_all(&folder);
+        Self::open(folder).await
     }
 
     pub async fn open(folder: PathBuf) -> Self {

@@ -1,6 +1,5 @@
 package app.meshmap.android
 
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -20,7 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +33,8 @@ import androidx.navigation.toRoute
 import app.meshmap.atlas.IncomingState
 import app.meshmap.design.LocalToMap
 import app.meshmap.design.MeshmapTheme
+import app.meshmap.design.Size
+import app.meshmap.design.VitalsIcon
 import app.meshmap.design.isLandscape
 import app.meshmap.engine.Game
 import app.meshmap.engine.Snapshot
@@ -44,7 +45,9 @@ import app.meshmap.feature.entry.EntryViewModel
 import app.meshmap.feature.entry.FirstLaunchScreen
 import app.meshmap.feature.entry.ScanScreen
 import app.meshmap.feature.entry.SquadsScreen
+import app.meshmap.feature.game.ButtonPlacesScreen
 import app.meshmap.feature.game.GameScreen
+import app.meshmap.feature.game.GameViewModel
 import app.meshmap.feature.game.LocalDeviceControls
 import app.meshmap.feature.maps.AddMapScreen
 import app.meshmap.feature.maps.FindRegionScreen
@@ -69,7 +72,9 @@ import app.meshmap.feature.server.LinkRequest
 import app.meshmap.feature.server.ScanServerScreen
 import app.meshmap.feature.server.ServerScreen
 import app.meshmap.feature.server.ServerViewModel
+import app.meshmap.feature.settings.EditButtonScreen
 import app.meshmap.feature.settings.InterfaceScreen
+import app.meshmap.feature.settings.OwnColorScreen
 import app.meshmap.feature.settings.PlayersScreen
 import app.meshmap.feature.settings.Section
 import app.meshmap.feature.settings.SectionNotes
@@ -79,6 +84,7 @@ import app.meshmap.feature.settings.SettingsViewModel
 import app.meshmap.feature.settings.SquadCodeScreen
 import app.meshmap.feature.settings.SquadScreen
 import app.meshmap.feature.settings.UpdateViewModel
+import app.meshmap.feature.settings.VitalsButtonsScreen
 import app.meshmap.feature.tracks.TrackScreen
 import app.meshmap.feature.tracks.TracksScreen
 import app.meshmap.files.rememberFileSharer
@@ -101,7 +107,12 @@ private sealed interface Route {
     @Serializable data object Map : Route
     @Serializable data object Settings : Route
     @Serializable data object Interface : Route
+    @Serializable data class ButtonPlaces(val landscape: Boolean) : Route
+    @Serializable data object VitalsButtons : Route
+    @Serializable data object EditButton : Route
+    @Serializable data object ButtonColor : Route
     @Serializable data object Squad : Route
+    @Serializable data object MyColor : Route
     @Serializable data object SquadCode : Route
     @Serializable data object Players : Route
 
@@ -146,8 +157,9 @@ fun MeshmapApp(session: GameSession, asked: OpenRequest?, onAnswered: () -> Unit
     val snapshot by session.snapshot.collectAsStateWithLifecycle()
     var justCreated by rememberSaveable { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.window)) {
-        val current = snapshot ?: return@Box
+    WithNotices {
+        Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.window))
+        val current = snapshot ?: return@WithNotices
         val game = current.game
         when {
             current.callsign == null -> {
@@ -225,7 +237,7 @@ private fun GameNavigation(
     val maps by koinViewModel<MapsViewModel>().maps.collectAsStateWithLifecycle()
     val frame = SettingsFrames(
         navigation = navigation,
-        notes = SectionNotes(maps.shownTitle, snapshot.recording, game.name.takeUnless { game.solo }, game.server?.card?.name),
+        notes = SectionNotes(maps.shownTitle, snapshot.recording, game.name.takeUnless { game.solo }),
         onHelp = sharedViewModel<UpdateViewModel>()::check,
         onLeaveSolo = settings::leave,
         onTurnOff = settings::turnOff,
@@ -234,9 +246,10 @@ private fun GameNavigation(
     CompositionLocalProvider(LocalToMap provides toMap) {
         Screens(navigation, Route.Map) {
             composable<Route.Map> {
-                ExitOnSecondBack()
+                val model = koinViewModel<GameViewModel>()
+                ExitOnSecondBack(model::say)
                 GameScreen(
-                    model = koinViewModel(),
+                    model = model,
                     onSettings = { navigation.open(Route.Settings) },
                     onScan = { navigation.open(Route.Scan) },
                     onCreate = { navigation.open(Route.Create) },
@@ -253,8 +266,9 @@ private fun GameNavigation(
                     SettingsScreen(frame.notes, frame.onHelp, frame::open, settings::leave, settings::turnOff, navigation::back)
                 }
             }
-            squadScreens(navigation, frame, settings, snapshot, game)
-            serverScreens(navigation, frame, game)
+            interfaceScreens(navigation, frame, settings, snapshot)
+            squadScreens(navigation, settings, snapshot, game)
+            serverScreens(navigation, game)
             mapScreens(navigation, frame)
             trackScreens(navigation, frame, snapshot)
             markerScreens(navigation, frame)
@@ -268,7 +282,10 @@ private fun GameNavigation(
     val request by sharedViewModel<ServerViewModel>().request.collectAsStateWithLifecycle()
     val connecting = request is LinkRequest.Connecting
     LaunchedEffect(connecting) {
-        if (connecting && navigation.currentDestination?.hasRoute<Route.Server>() == false) frame.open(Section.Server)
+        if (connecting && navigation.currentDestination?.hasRoute<Route.Server>() == false) {
+            frame.open(Section.Squad)
+            navigation.open(Route.Server)
+        }
     }
     // Отряд только что создан: сразу показываем код, который надо дать остальным.
     LaunchedEffect(Unit) {
@@ -293,7 +310,6 @@ private class SettingsFrames(
             Section.Tracks -> Route.Tracks
             Section.Markers -> Route.Markers
             Section.Squad -> Route.Squad
-            Section.Server -> Route.Server
             Section.Interface -> Route.Interface
         }
         navigation.navigate(route) {
@@ -323,31 +339,88 @@ private class SettingsFrames(
         SettingsFrame(section, notes, onHelp, ::open, onLeaveSolo, onTurnOff, back) { content(back) }
 }
 
-private fun NavGraphBuilder.squadScreens(
+private fun NavGraphBuilder.interfaceScreens(
     navigation: NavHostController,
     frame: SettingsFrames,
     model: SettingsViewModel,
     snapshot: Snapshot,
-    game: Game,
 ) {
     composable<Route.Interface> {
         val settings by model.settings.collectAsStateWithLifecycle()
-        frame.Top(Section.Interface) { back -> InterfaceScreen(settings, model::save, rememberJournalSharer(), back) }
+        frame.Top(Section.Interface) { back ->
+            InterfaceScreen(
+                settings = settings,
+                onChange = model::save,
+                onButtons = { navigation.open(Route.VitalsButtons) },
+                onArrange = { landscape -> navigation.open(Route.ButtonPlaces(landscape)) },
+                onShareJournal = rememberJournalSharer(),
+                onBack = back,
+            )
+        }
     }
-    // Эти три экрана и в горизонтальном виде занимают всё место, без списка разделов.
+    composable<Route.ButtonPlaces> { entry ->
+        // Модель та же, что у карты: она допишет настройки и после закрытия этого экрана.
+        val map = remember(entry) { navigation.getBackStackEntry<Route.Map>() }
+        val landscape = entry.toRoute<Route.ButtonPlaces>().landscape
+        ButtonPlacesScreen(koinViewModel<GameViewModel>(viewModelStoreOwner = map), landscape, navigation::back)
+    }
+    composable<Route.VitalsButtons> {
+        frame.Inner(Section.Interface) { back ->
+            VitalsButtonsScreen(
+                buttons = snapshot.buttons,
+                current = snapshot.game?.self?.vitals?.id,
+                onAdd = { model.startButton(); navigation.open(Route.EditButton) },
+                onEdit = { model.startButton(it); navigation.open(Route.EditButton) },
+                onRemove = model::removeButton,
+                onBack = back,
+            )
+        }
+    }
+    composable<Route.EditButton> {
+        val draft by model.button.collectAsStateWithLifecycle()
+        EditButtonScreen(
+            draft = draft,
+            onChange = model::changeButton,
+            removed = snapshot.removedButtons,
+            onRestore = { model.restoreButton(it); navigation.back() },
+            onOwnColor = { navigation.open(Route.ButtonColor) },
+            onSave = { model.saveButton(); navigation.back() },
+            onBack = navigation::back,
+        )
+    }
+    composable<Route.ButtonColor> {
+        val draft by model.button.collectAsStateWithLifecycle()
+        OwnColorScreen(
+            start = draft.paint,
+            onDone = { model.changeButton(draft.copy(paint = it)); navigation.back() },
+            onBack = navigation::back,
+            sample = { VitalsIcon(draft.look(it), Size.iconMain) },
+        )
+    }
+}
+
+/** Эти экраны и в горизонтальном виде занимают всё место, без списка разделов. */
+private fun NavGraphBuilder.squadScreens(navigation: NavHostController, model: SettingsViewModel, snapshot: Snapshot, game: Game) {
     composable<Route.Squad> {
         val settings by model.settings.collectAsStateWithLifecycle()
         SquadScreen(
             game = game,
             callsign = snapshot.callsign.orEmpty(),
             settings = settings,
+            server = model.server,
             onChange = model::save,
             onCode = { navigation.open(Route.SquadCode) },
             onPlayers = { navigation.open(Route.Players) },
             onCallsign = { navigation.open(Route.Callsign) },
+            onOwnColor = { navigation.open(Route.MyColor) },
+            onServer = { navigation.open(Route.Server) },
             onLeave = model::leave,
             onBack = navigation::back,
         )
+    }
+    composable<Route.MyColor> {
+        val settings by model.settings.collectAsStateWithLifecycle()
+        OwnColorScreen(settings.color, { model.save(settings.copy(color = it)); navigation.back() }, navigation::back)
     }
     composable<Route.SquadCode> {
         SquadCodeScreen(game, rememberTextSharer(), model::changeCode, navigation::back)
@@ -364,24 +437,22 @@ private fun NavGraphBuilder.squadScreens(
     }
 }
 
-private fun NavGraphBuilder.serverScreens(navigation: NavHostController, frame: SettingsFrames, game: Game) {
+private fun NavGraphBuilder.serverScreens(navigation: NavHostController, game: Game) {
     composable<Route.Server> {
         val model = sharedViewModel<ServerViewModel>()
         val status by model.status.collectAsStateWithLifecycle()
         val request by model.request.collectAsStateWithLifecycle()
-        frame.Top(Section.Server) { back ->
-            ServerScreen(
-                game = game,
-                status = status,
-                connecting = (request as? LinkRequest.Connecting)?.server,
-                onScan = { navigation.open(Route.ScanServer) },
-                onConnect = model::connect,
-                onShare = model::share,
-                onRetry = model::retry,
-                onDisconnect = model::disconnect,
-                onBack = back,
-            )
-        }
+        ServerScreen(
+            game = game,
+            status = status,
+            connecting = (request as? LinkRequest.Connecting)?.server,
+            onScan = { navigation.open(Route.ScanServer) },
+            onConnect = model::connect,
+            onShare = model::share,
+            onRetry = model::retry,
+            onDisconnect = model::disconnect,
+            onBack = navigation::back,
+        )
     }
     composable<Route.ScanServer> {
         val model = sharedViewModel<ServerViewModel>()
@@ -420,7 +491,8 @@ private fun NavGraphBuilder.mapScreens(navigation: NavHostController, frame: Set
 
     composable<Route.Maps> { frame.Top(Section.Maps) { MapsSection(navigation, it) } }
     composable<Route.MyMaps> {
-        val context = LocalContext.current
+        val notices = LocalNotices.current
+        val shared = stringResource(R.string.map_shared)
         frame.Inner(Section.Maps) {
             MyMapsScreen(
                 model = sharedViewModel(),
@@ -428,7 +500,7 @@ private fun NavGraphBuilder.mapScreens(navigation: NavHostController, frame: Set
                 onOpen = { navigation.popBackStack<Route.Map>(inclusive = false) },
                 onMove = { navigation.open(Route.MoveMap) },
                 onBack = it,
-                onShared = { Toast.makeText(context, R.string.map_shared, Toast.LENGTH_LONG).show() },
+                onShared = { notices.say(shared) },
                 onEnableBluetooth = LocalDeviceControls.current::enableBluetooth,
             )
         }

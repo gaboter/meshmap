@@ -43,11 +43,10 @@ import app.meshmap.map.MapTarget
 import app.meshmap.markers.OwnIcon
 
 @Composable
-internal fun VitalsSheet(self: Player?, onPick: (Vitals) -> Unit, onDismiss: () -> Unit) {
-    val current = self?.vitals ?: Vitals.Alive
+internal fun VitalsSheet(buttons: List<Vitals>, current: Vitals, onPick: (Vitals) -> Unit, onDismiss: () -> Unit) {
     MapSheet(onDismiss, header = { SheetHeader("Моё состояние", onDismiss) }) {
         Column(Modifier.padding(top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            Vitals.entries.forEach { VitalsButton(it, selected = it == current, onClick = { onPick(it) }) }
+            buttons.forEach { VitalsButton(it, selected = it.id == current.id, onClick = { onPick(it) }) }
         }
     }
 }
@@ -61,7 +60,7 @@ private fun VitalsButton(vitals: Vitals, selected: Boolean, onClick: () -> Unit)
         horizontalArrangement = Arrangement.spacedBy(Space.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        VitalsIcon(vitals, 48.dp, onActive = selected)
+        VitalsIcon(vitals, 48.dp)
         Label(vitals.title, style = MeshmapTheme.type.title, color = if (selected) colors.textOnActive else colors.text)
     }
 }
@@ -85,9 +84,9 @@ internal fun UnitSheet(
             Column(Modifier.weight(1f)) {
                 Label(player.name, style = MeshmapTheme.type.title)
                 val since = player.vitalsSince
-                if (player.vitals != Vitals.Alive && since != null) {
+                if (!player.vitals.isAlive && since != null) {
                     Label(
-                        "${player.vitals.title} ${formatAge(now - since)}",
+                        "${player.vitals.title} · ${formatDuration(now - since)}",
                         style = MeshmapTheme.type.caption,
                         color = colors.textSecondary,
                     )
@@ -95,14 +94,7 @@ internal fun UnitSheet(
             }
             Column(horizontalAlignment = Alignment.End) {
                 val distance = player.distanceFrom(from)
-                Label(
-                    when {
-                        distance != null -> formatDistance(distance)
-                        player.place == null -> "нет GPS"
-                        else -> ""
-                    },
-                    style = MeshmapTheme.type.title,
-                )
+                Label(if (player.place == null) "нет GPS" else distance?.let(::formatDistance).orEmpty(), style = MeshmapTheme.type.title)
                 Label(formatAge(now - player.lastHeard), style = MeshmapTheme.type.caption, color = colors.textSecondary)
             }
             IconButton(Glyph.Close, "Закрыть", onDismiss)

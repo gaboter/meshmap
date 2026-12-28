@@ -1,4 +1,4 @@
-use meshmap_proto::{GeoPoint, Vitals};
+use meshmap_proto::{GeoPoint, VitalsId};
 use meshmap_store::{GameId, Store, StoreError, TrackId, TrackPoint};
 
 use crate::api::{Fix, Now};
@@ -50,7 +50,7 @@ impl Recorder {
     }
 
     /// `true`, если точка попала в трек.
-    pub fn fix(&mut self, fix: &Fix, vitals: Vitals, game: GameId, store: &Store, now: Now) -> bool {
+    pub fn fix(&mut self, fix: &Fix, vitals: VitalsId, game: GameId, store: &Store, now: Now) -> bool {
         let point = GeoPoint { lat: fix.lat, lon: fix.lon };
         if !self.enabled || fix.accuracy > MAX_ACCURACY_M || !point.is_valid() {
             return false;

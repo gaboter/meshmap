@@ -23,7 +23,7 @@
 .square.sunk { background: var(--window) }
 
 .row {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; flex: none; padding: 0 16px;
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; flex: none; padding: 0 16px;
   border-radius: var(--radius); background: var(--raised); font: var(--bold);
 }
 .row.low { min-height: 56px }
@@ -65,7 +65,7 @@ input::placeholder { color: var(--secondary); opacity: 1 }
 .card h2 { font: var(--title) }
 
 .qr { display: block; max-width: 100%; height: auto; align-self: center; border-radius: 8px; background: #fff; flex: none }
-.progress { height: 4px; border-radius: 2px; background: var(--pressed); overflow: hidden }
+.progress { position: absolute; inset: auto 0 0; height: 4px; border-radius: 0 0 var(--radius) var(--radius); background: var(--pressed); overflow: hidden }
 .progress i { display: block; height: 100%; background: var(--active); transition: width .3s }
 .obstacle { display: grid; gap: 8px; padding: 16px; border-radius: var(--radius); box-shadow: inset 0 0 0 2px var(--help); flex: none }
 .obstacle b { font: var(--bold) }

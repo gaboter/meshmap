@@ -6,20 +6,21 @@ use base64::Engine as _;
 use meshmap_crypto::{Code, Identity, Invite, MapHash};
 use meshmap_mesh::{LinkId, LinkKind, LinkQuality, Mesh, Output};
 use meshmap_proto::{
-    CellKind, Extension, GeoPoint, Marker, MarkerSign, PictureId, PlayerId, Position, Profile, Record,
-    ServerCard, ServerNote, Stamp, Status, Vitals,
+    CellKind, Extension, GeoPoint, Marker, MarkerSign, Paint, PictureId, PlayerId, Position, Profile, Record,
+    ServerCard, ServerNote, Stamp, Status, VitalsId,
 };
 use meshmap_share::{MapOffer, Moment, Neighbour, ShareError, Sharing, Stage};
 use meshmap_state::{picture_id, KeyNews, MarkerView, Merge, NewCode, PlayerView, TrailPiece, World};
 use meshmap_store::{GameId, Store, StoreError, StoredGame};
 
-use crate::api::{Action, Fix, MapPlace, Now, Outcome, Refusal};
+use crate::api::{Action, Fix, MapPlace, Now, Outcome, PaintType, Refusal};
+use crate::buttons::Buttons;
 use crate::engine::Role;
 use crate::hex::hex;
 use crate::server::{show_card, CurrentServer, ServerChoice};
 use crate::snapshot::{
     GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, Place, PlayerSnapshot,
-    ServerSnapshot, TrailSnapshot,
+    ServerSnapshot, TrailSnapshot, VitalsSnapshot,
 };
 use crate::tracker::Tracker;
 
@@ -64,7 +65,7 @@ impl Game {
         invite: Invite,
         role: Role,
         callsign: &str,
-        color: Option<u8>,
+        color: Option<PaintType>,
         store: &Store,
         now: Now,
     ) -> Result<Self, StoreError> {
@@ -93,9 +94,9 @@ impl Game {
             game.world.merge(record, stamp);
         }
         if game.world.status_of(game.world.me()).is_none() {
-            game.publish(|world| world.publish_status(Status { vitals: Vitals::Alive, since: stamp }, stamp));
+            game.publish(|world| world.publish_status(Status { vitals: VitalsId::ALIVE, since: stamp }, stamp));
         }
-        game.introduce(callsign, color, Stamp::from_secs(stored.joined), false, now);
+        game.introduce(callsign, game.paint(color), Stamp::from_secs(stored.joined), false, now);
         Ok(game)
     }
 
@@ -130,28 +131,49 @@ impl Game {
         })
     }
 
-    pub fn vitals(&self) -> Vitals {
-        self.world.status_of(self.world.me()).map_or(Vitals::Alive, |status| status.vitals)
+    pub fn vitals(&self) -> VitalsId {
+        self.world.status_of(self.world.me()).map_or(VitalsId::ALIVE, |status| status.vitals)
     }
 
     // --- Команды игрока
 
-    pub fn rename(&mut self, callsign: &str, color: Option<u8>, now: Now) {
+    pub fn rename(&mut self, callsign: &str, color: Option<PaintType>, now: Now) {
         let joined = self.world.profile_of(self.world.me()).map_or(self.stamp(now), |profile| profile.joined);
-        self.introduce(callsign, color, joined, false, now);
+        self.introduce(callsign, self.paint(color), joined, false, now);
     }
 
     pub fn say_goodbye(&mut self, now: Now) {
         let me = self.world.me();
         if let Some(profile) = self.world.profile_of(me).cloned() {
-            self.introduce(&profile.callsign, profile.color, profile.joined, true, now);
+            self.introduce(&profile.callsign, profile.paint, profile.joined, true, now);
         }
         self.farewell_until = Some(now.steady_ms + FAREWELL_MS);
     }
 
-    pub fn set_vitals(&mut self, vitals: Vitals, now: Now) {
+    pub fn set_vitals(&mut self, vitals: VitalsId, buttons: &Buttons, now: Now) {
+        self.tell_look(vitals, buttons, now);
         let stamp = self.stamp(now);
         self.publish(|world| world.publish_status(Status { vitals, since: stamp }, stamp));
+    }
+
+    /// Кнопки могли измениться. Чужие телефоны знают вид только тех состояний, в которых я уже был.
+    pub fn follow_buttons(&mut self, buttons: &Buttons, now: Now) {
+        if self.vitals() != VitalsId::ALIVE && !buttons.has(self.vitals()) {
+            self.set_vitals(VitalsId::ALIVE, buttons, now);
+        }
+        let known = self.world.published_looks(self.world.me());
+        for vitals in known.into_iter().chain([self.vitals()]) {
+            self.tell_look(vitals, buttons, now);
+        }
+    }
+
+    /// Вид состояния уходит в сеть, только если отряд знает его другим.
+    fn tell_look(&mut self, vitals: VitalsId, buttons: &Buttons, now: Now) {
+        let look = buttons.look(vitals).filter(|look| self.world.look_of(self.world.me(), vitals).as_ref() != Some(look));
+        if let Some(look) = look {
+            let stamp = self.stamp(now);
+            self.publish(|world| world.publish_look(vitals, look, stamp));
+        }
     }
 
     pub fn place_marker(&mut self, point: GeoPoint, sign: MarkerSign, lifetime_secs: u32, now: Now) {
@@ -486,14 +508,14 @@ impl Game {
         } else {
             self.watch_all || self.watched.contains(&player.id)
         };
-        let trail = if trail_on { self.world.trail_of(player.id) } else { Vec::new() };
+        let trail = if trail_on { self.show_trail(player.id) } else { Vec::new() };
         let position = player.position.map(|(position, _)| position);
         PlayerSnapshot {
             id: player.id.0,
             callsign: player.callsign,
-            color: player.color,
+            color: player.paint.into(),
             server: player.server,
-            vitals: player.vitals.into(),
+            vitals: VitalsSnapshot::new(player.vitals, player.look),
             vitals_since: player.vitals_since.map(|since| self.unix_ms(since)),
             place: position.map(|position| place(position.point)),
             heading: position.and_then(|position| position.heading),
@@ -503,8 +525,21 @@ impl Game {
             last_heard: self.unix_ms(player.last_heard),
             link,
             trail_on,
-            trail: trail.into_iter().map(show_trail).collect(),
+            trail,
         }
+    }
+
+    fn show_trail(&self, player: PlayerId) -> Vec<TrailSnapshot> {
+        let paint = |vitals| {
+            let look = self.world.look_of(player, vitals).filter(|_| vitals != VitalsId::ALIVE);
+            look.map(|look| look.paint.into())
+        };
+        let show = |TrailPiece { vitals, points }| TrailSnapshot {
+            vitals: vitals.0,
+            paint: paint(vitals),
+            points: points.into_iter().map(place).collect(),
+        };
+        self.world.trail_of(player).into_iter().map(show).collect()
     }
 
     pub fn links(&self, now: Now) -> LinksSnapshot {
@@ -535,8 +570,6 @@ impl Game {
             picture: picture.filter(|id| self.world.has_picture(*id)).map(|id| hex(&id.0)),
             place: place(view.marker.point),
             author_callsign: self.world.profile_of(view.author).map(|profile| profile.callsign.clone()),
-            created_at: self.unix_ms(view.marker.created),
-            prolonged_at: self.unix_ms(view.prolonged),
             expires_at: self.unix_ms(view.expires),
         }
     }
@@ -584,15 +617,19 @@ impl Game {
         self.unsaved.push(record);
     }
 
-    fn introduce(&mut self, callsign: &str, color: Option<u8>, joined: Stamp, left: bool, now: Now) {
+    fn paint(&self, color: Option<PaintType>) -> Paint {
+        color.map_or(Paint::of(self.world.me()), Into::into)
+    }
+
+    fn introduce(&mut self, callsign: &str, paint: Paint, joined: Stamp, left: bool, now: Now) {
         let me = self.world.me();
         let profile = Profile {
             public_key: self.world.my_public_key(),
             joined,
             left,
             server: self.role == Role::Server,
-            callsign: trim_callsign(callsign),
-            color,
+            callsign: trim(callsign, Profile::MAX_CALLSIGN_BYTES),
+            paint,
         };
         if self.world.profile_of(me) != Some(&profile) {
             let stamp = self.stamp(now);
@@ -637,10 +674,6 @@ impl Game {
     }
 }
 
-fn show_trail(piece: TrailPiece) -> TrailSnapshot {
-    TrailSnapshot { vitals: piece.vitals.into(), points: piece.points.into_iter().map(place).collect() }
-}
-
 fn place(point: GeoPoint) -> Place {
     Place { lat: point.lat, lon: point.lon }
 }
@@ -664,13 +697,13 @@ fn show_offer(offer: &MapOffer, stage: Stage) -> OfferSnapshot {
     }
 }
 
-/// Обрезает позывной до предела формата, не разрывая букву пополам.
-fn trim_callsign(callsign: &str) -> String {
-    let mut end = callsign.len().min(Profile::MAX_CALLSIGN_BYTES);
-    while !callsign.is_char_boundary(end) {
+/// Обрезает текст до предела формата, не разрывая букву пополам.
+pub(crate) fn trim(text: &str, max_bytes: usize) -> String {
+    let mut end = text.len().min(max_bytes);
+    while !text.is_char_boundary(end) {
         end -= 1;
     }
-    callsign[..end].to_owned()
+    text[..end].to_owned()
 }
 
 fn uuid_text(bytes: [u8; 16]) -> String {

@@ -30,4 +30,5 @@ dependencies {
     implementation(libs.lifecycle.runtime)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.coroutines.swing)
+    testImplementation(libs.kotlin.test)
 }

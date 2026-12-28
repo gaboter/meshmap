@@ -59,9 +59,19 @@ pub(crate) struct Ask {
     repeated: bool,
     /// Нужна мне самому.
     pub mine: bool,
-    /// Кому переслать.
-    pub waiters: Vec<PlayerId>,
-    wanted_at: Millis,
+    /// Кому переслать и когда он просил в последний раз.
+    waiters: Vec<(PlayerId, Millis)>,
+}
+
+impl Ask {
+    /// Часть ждёт этот сосед. Значит, у него самого её нет.
+    pub fn is_for(&self, peer: PlayerId) -> bool {
+        self.waiters.iter().any(|(waiter, _)| *waiter == peer)
+    }
+
+    pub fn into_waiters(self) -> impl Iterator<Item = PlayerId> {
+        self.waiters.into_iter().map(|(peer, _)| peer)
+    }
 }
 
 /// Просьбы об одной карте, первые впереди.
@@ -78,13 +88,13 @@ impl Asks {
     }
 
     /// Добирает свои просьбы до `window`.
-    pub fn want(&mut self, missing: impl Iterator<Item = u32>, window: usize, now: Millis) {
+    pub fn want(&mut self, missing: impl Iterator<Item = u32>, window: usize) {
         let mut room = window.saturating_sub(self.0.iter().filter(|ask| ask.mine).count());
         for part in missing {
             if room == 0 {
                 return;
             }
-            let ask = self.entry(part, now);
+            let ask = self.entry(part);
             if !ask.mine {
                 ask.mine = true;
                 room -= 1;
@@ -93,14 +103,12 @@ impl Asks {
     }
 
     pub fn relay(&mut self, part: u32, to: PlayerId, now: Millis) {
-        if self.0.iter().filter(|ask| ask.waiters.contains(&to)).count() >= MAX_WINDOW {
+        if self.0.iter().filter(|ask| ask.is_for(to)).count() >= MAX_WINDOW {
             return;
         }
-        let ask = self.entry(part, now);
-        ask.wanted_at = now;
-        if !ask.waiters.contains(&to) {
-            ask.waiters.push(to);
-        }
+        let ask = self.entry(part);
+        ask.waiters.retain(|(peer, _)| *peer != to);
+        ask.waiters.push((to, now));
     }
 
     /// Часть пришла. `None`: её не просили или уже получили.
@@ -116,7 +124,7 @@ impl Asks {
     pub fn expire(&mut self, linked: impl Fn(PlayerId) -> bool, patience: impl Fn(PlayerId) -> Millis, now: Millis) -> Vec<PlayerId> {
         let mut silent = Vec::new();
         for ask in &mut self.0 {
-            ask.waiters.retain(|peer| linked(*peer));
+            ask.waiters.retain(|(peer, at)| linked(*peer) && now.saturating_sub(*at) < RELAY_FOR);
             let Some((peer, at)) = ask.sent else { continue };
             let late = linked(peer) && now.saturating_sub(at) >= patience(peer);
             if late && !silent.contains(&peer) {
@@ -127,7 +135,7 @@ impl Asks {
                 ask.repeated = true;
             }
         }
-        self.0.retain(|ask| ask.mine || (!ask.waiters.is_empty() && now.saturating_sub(ask.wanted_at) < RELAY_FOR));
+        self.0.retain(|ask| ask.mine || !ask.waiters.is_empty());
         silent
     }
 
@@ -137,9 +145,9 @@ impl Asks {
         self.0.retain(|ask| !ask.waiters.is_empty());
     }
 
-    fn entry(&mut self, part: u32, now: Millis) -> &mut Ask {
+    fn entry(&mut self, part: u32) -> &mut Ask {
         let index = self.0.iter().position(|ask| ask.part == part).unwrap_or_else(|| {
-            self.0.push(Ask { part, sent: None, repeated: false, mine: false, waiters: Vec::new(), wanted_at: now });
+            self.0.push(Ask { part, sent: None, repeated: false, mine: false, waiters: Vec::new() });
             self.0.len() - 1
         });
         &mut self.0[index]
@@ -165,12 +173,26 @@ mod tests {
     fn repeated_ask_is_not_measured() {
         const PEER: PlayerId = PlayerId(5);
         let (mut asks, mut route) = (Asks::default(), Route::default());
-        asks.want(0.., 1, 0);
+        asks.want(0.., 1);
         asks.0[0].sent = Some((PEER, 0));
         assert_eq!(asks.expire(|_| true, |_| 8_000, 8_000), [PEER]);
         asks.0[0].sent = Some((PEER, 8_000));
         assert!(asks.answered(0, PEER, 1, &mut route, 8_010).is_some());
         assert_eq!(route.patience(), Route::default().patience());
         assert!(asks.answered(0, PEER, 1, &mut route, 8_020).is_none(), "второй раз часть не нужна");
+    }
+
+    /// Иначе у того, кто однажды просил часть, её никогда не спросить, даже когда она у него уже есть.
+    #[test]
+    fn neighbour_who_stopped_asking_is_forgotten() {
+        const PEER: PlayerId = PlayerId(5);
+        let mut asks = Asks::default();
+        asks.want(0.., 1);
+        asks.relay(0, PEER, 0);
+        asks.relay(0, PEER, 10_000);
+        asks.expire(|_| true, |_| 8_000, RELAY_FOR);
+        assert!(asks.0[0].is_for(PEER), "просьбу повторили");
+        asks.expire(|_| true, |_| 8_000, 10_000 + RELAY_FOR);
+        assert!(asks.0[0].mine && !asks.0[0].is_for(PEER));
     }
 }

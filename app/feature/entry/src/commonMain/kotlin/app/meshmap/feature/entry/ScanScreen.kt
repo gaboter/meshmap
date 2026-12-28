@@ -23,6 +23,6 @@ private fun Problem(problem: CodeProblem) {
     }
     Label(title, style = MeshmapTheme.type.title, color = MeshmapTheme.colors.enemy)
     if (problem == CodeProblem.LonelyComputer) {
-        Label("Сначала создайте отряд, потом подключите его в настройках: Сервер", color = MeshmapTheme.colors.textSecondary, maxLines = 4)
+        Label("Создайте отряд, потом подключите компьютер в разделе «Отряд».", color = MeshmapTheme.colors.textSecondary, maxLines = 4)
     }
 }

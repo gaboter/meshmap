@@ -1,6 +1,6 @@
 //! Записи моих треков. По сети они не ходят.
 
-use meshmap_proto::{GeoPoint, Vitals};
+use meshmap_proto::{GeoPoint, VitalsId};
 use rusqlite::{params, OptionalExtension, Row};
 
 use crate::{GameId, Result, Store};
@@ -41,7 +41,7 @@ pub struct StoredTrack {
 pub struct TrackPoint {
     pub at: u64,
     pub point: GeoPoint,
-    pub vitals: Vitals,
+    pub vitals: VitalsId,
 }
 
 impl Store {
@@ -73,7 +73,7 @@ impl Store {
         {
             let mut insert = transaction.prepare_cached("INSERT OR REPLACE INTO track_points VALUES (?1, ?2, ?3, ?4, ?5)")?;
             for TrackPoint { at, point, vitals } in points {
-                insert.execute(params![track.0, *at as i64, point.lat, point.lon, *vitals as u8])?;
+                insert.execute(params![track.0, *at as i64, point.lat, point.lon, vitals.0])?;
             }
         }
         transaction.execute(
@@ -91,7 +91,7 @@ impl Store {
                 Ok(TrackPoint {
                     at: row.get::<_, i64>(0)? as u64,
                     point: GeoPoint { lat: row.get(1)?, lon: row.get(2)? },
-                    vitals: Vitals::try_from(row.get::<_, u8>(3)?).unwrap_or(Vitals::Alive),
+                    vitals: VitalsId(row.get(3)?),
                 })
             })?
             .collect::<std::result::Result<_, _>>()?;

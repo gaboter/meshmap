@@ -55,10 +55,11 @@ internal fun BoxScope.Sheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = rememberScrollState()
+    val margin = if (onDrag == null) Space.l else Space.m
     if (isLandscape()) {
         Column(
-            Modifier.align(corner).safeDrawingPadding().padding(Space.m).width(Size.sheet).panel().blockTouches()
-                .padding(start = Space.l, top = Space.m, end = Space.l, bottom = Space.l),
+            Modifier.align(corner).safeDrawingPadding().padding(Space.s).width(Size.sheet).panel().blockTouches()
+                .padding(margin),
         ) {
             header()
             Column(Modifier.scrollbar(scroll).verticalScroll(scroll), content = content)
@@ -73,7 +74,7 @@ internal fun BoxScope.Sheet(
             .fillMaxWidth().panel(RoundedCornerShape(topStart = Radius.panel, topEnd = Radius.panel)).blockTouches()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
             .then(if (drag != null) Modifier.nestedScroll(drag) else Modifier)
-            .padding(start = Space.l, end = Space.l, bottom = SHEET_BOTTOM),
+            .padding(start = margin, end = margin, bottom = SHEET_BOTTOM),
     ) {
         if (drag != null) Handle(drag) else Box(Modifier.height(SHEET_BOTTOM))
         header()

@@ -12,7 +12,7 @@ import app.meshmap.engine.Outcome
 import app.meshmap.engine.Place
 import app.meshmap.engine.Refusal
 import app.meshmap.engine.Snapshot
-import app.meshmap.engine.TrackPoint
+import app.meshmap.engine.Track
 import app.meshmap.geo.Course
 import app.meshmap.journal.Journal
 import app.meshmap.journal.Part
@@ -75,9 +75,11 @@ public class DeviceSession(
     private val courseFlow = MutableStateFlow<Double?>(null)
 
     override val self: StateFlow<SelfPlace?> =
-        combine(navigator.fix, navigator.heading, courseFlow, navigator.state) { fix, heading, course, state ->
-            fix?.let { SelfPlace(Place(it.lat, it.lon), it.accuracy, heading, course, live = state is GpsState.Found) }
+        combine(navigator.fix, courseFlow, navigator.state) { fix, course, state ->
+            fix?.let { SelfPlace(Place(it.lat, it.lon), it.accuracy, course, live = state is GpsState.Found) }
         }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    override val heading: StateFlow<Double?> = navigator.heading
 
     init {
         scope.launch(engineThread) {
@@ -119,13 +121,13 @@ public class DeviceSession(
         }
     }
 
-    override suspend fun track(id: Long): List<TrackPoint> = withContext(engineThread) { engine.track(id) }
+    override suspend fun track(id: Long): Track = withContext(engineThread) { engine.track(id) }
 
     override suspend fun picture(id: String): ByteArray? = withContext(engineThread) { engine.picture(id) }
 
     override suspend fun readCode(code: String): CodeContent? = withContext(engineThread) { engine.readCode(code) }
 
-    override fun setMapVisible(visible: Boolean): Unit = navigator.setCompassEnabled(visible)
+    override fun setCompassEnabled(enabled: Boolean): Unit = navigator.setCompassEnabled(enabled)
 
     override fun refreshDevices() {
         radioDevice.refresh()
@@ -152,7 +154,7 @@ public class DeviceSession(
      * без службы система отбирает GPS у свёрнутого приложения.
      */
     private fun notices(): Flow<Notice?> = combine(snapshotFlow.filterNotNull(), radio, gps) { snapshot, radio, gps ->
-        snapshot.game?.takeIf { !it.solo || snapshot.recording.on }?.let { noticeOf(it, radio, gps, snapshot.recording) }
+        snapshot.game?.takeIf { !it.solo || snapshot.recording.on }?.let { noticeOf(it, radio, gps, snapshot.recording, snapshot.buttons) }
     }.distinctUntilChanged()
 
     private suspend fun tick() {

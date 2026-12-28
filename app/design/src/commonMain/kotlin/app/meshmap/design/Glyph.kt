@@ -1,24 +1,20 @@
 package app.meshmap.design
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.meshmap.design.resources.*
 import app.meshmap.engine.LinkState
 import app.meshmap.engine.Marker
@@ -26,6 +22,8 @@ import app.meshmap.engine.MarkerKind
 import app.meshmap.engine.Vitals
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import androidx.compose.ui.geometry.Size as PixelSize
+import kotlin.math.max
 
 /** Одноцветные иконки. Цвет задаёт место, где иконка стоит. */
 public enum class Glyph(internal val resource: DrawableResource) {
@@ -73,13 +71,21 @@ public enum class Glyph(internal val resource: DrawableResource) {
     Power(Res.drawable.ic_power),
     Help(Res.drawable.ic_help),
     NoInternet(Res.drawable.ic_no_internet),
+    Tent(Res.drawable.ic_tent),
+    Cross(Res.drawable.ic_wounded),
+    Mug(Res.drawable.ic_mug),
+    Drop(Res.drawable.ic_drop),
+    Clock(Res.drawable.ic_clock),
+    Flag(Res.drawable.ic_flag),
+    Shield(Res.drawable.ic_shield),
+    Bolt(Res.drawable.ic_bolt),
+    Key(Res.drawable.ic_key),
+    Battery(Res.drawable.ic_battery),
+    Skull(Res.drawable.ic_dead),
 }
 
-/** Цветные знаки: их цвет несёт смысл. От темы меняется только оттенок. Самих бойцов рисуют [MePainter] и [AllyPainter]. */
+/** Цветные знаки: их цвет несёт смысл. От темы меняется только оттенок. Бойцов рисуют [MePainter] и [AllyPainter], состояния [VitalsIcon]. */
 public enum class Sign(internal val resource: DrawableResource) {
-    Wounded(Res.drawable.ic_unit_wounded),
-    Dead(Res.drawable.ic_unit_dead),
-
     LinkGood(Res.drawable.ic_link_good),
     LinkWeak(Res.drawable.ic_link_weak),
     LinkNone(Res.drawable.ic_link_none),
@@ -101,13 +107,6 @@ public enum class Sign(internal val resource: DrawableResource) {
     ;
 
     public companion object {
-        /** `null`: у живого знака нет. */
-        public fun of(vitals: Vitals): Sign? = when (vitals) {
-            Vitals.Alive -> null
-            Vitals.Wounded -> Wounded
-            Vitals.Dead -> Dead
-        }
-
         public fun of(kind: MarkerKind): Sign = when (kind) {
             MarkerKind.Infantry -> Infantry
             MarkerKind.Vehicle -> Vehicle
@@ -138,12 +137,32 @@ public val MarkerKind.title: String
         MarkerKind.Ammo -> "Боеприпасы"
     }
 
-public val Vitals.title: String
-    get() = when (this) {
-        Vitals.Alive -> "Жив"
-        Vitals.Wounded -> "Ранен"
-        Vitals.Dead -> "Мёртв"
+/**
+ * Рисунки состояний. Между телефонами ходит номер, поэтому порядок менять нельзя, а новые добавляются в конец.
+ * [share]: какую часть кружка занимает рисунок. Крест и череп нарисованы с полями, поэтому у них весь.
+ */
+public enum class VitalsSign(public val glyph: Glyph, internal val share: Float = 0.6f) {
+    Home(Glyph.Home),
+    Tent(Glyph.Tent),
+    Cross(Glyph.Cross, share = 1f),
+    Mug(Glyph.Mug),
+    Drop(Glyph.Drop),
+    Clock(Glyph.Clock),
+    Pause(Glyph.Pause),
+    Flag(Glyph.Flag),
+    Shield(Glyph.Shield),
+    Bolt(Glyph.Bolt),
+    Key(Glyph.Key),
+    Pulse(Glyph.Status, share = ON_MAP),
+    Battery(Glyph.Battery),
+    People(Glyph.People),
+    Skull(Glyph.Skull, share = 1f),
+    ;
+
+    public companion object {
+        public fun of(vitals: Vitals): VitalsSign = entries.getOrElse(vitals.sign) { Pulse }
     }
+}
 
 @Composable
 public fun rememberGlyphPainter(glyph: Glyph): Painter = painterResource(glyph.resource)
@@ -158,34 +177,27 @@ public fun Icon(sign: Sign, size: Dp = Size.iconLarge, modifier: Modifier = Modi
     Image(rememberSignPainter(sign), contentDescription = null, modifier.size(size))
 }
 
-/**
- * Живой обозначается пульсом, раненый и мёртвый теми же знаками, что на карте.
- * У крупного знака [size] это сам кружок: поля выходят за край.
- */
+/** Кружок цвета состояния с рисунком. [size]: сам кружок. */
 @Composable
-public fun VitalsIcon(vitals: Vitals, size: Dp = Size.iconLarge, onActive: Boolean = false, modifier: Modifier = Modifier) {
+public fun VitalsIcon(vitals: Vitals, size: Dp = VitalsIconSize, modifier: Modifier = Modifier) {
     val colors = MeshmapTheme.colors
-    val sign = Sign.of(vitals) ?: return Pulse(size, if (onActive) colors.ownOnActive else colors.good, modifier)
-    val drawn = if (size > Size.iconLarge) size * 4 / 3 else size
-    Box(modifier.size(size), Alignment.Center) { Icon(sign, drawn, Modifier.requiredSize(drawn)) }
+    val color = colors.of(vitals.paint)
+    val sign = VitalsSign.of(vitals)
+    Box(modifier.size(size).background(color, CircleShape), Alignment.Center) { Icon(sign.glyph, size * sign.share, colors.inkOn(color)) }
 }
 
-/** Линия пульса пробегает слева направо поверх бледной. */
-@Composable
-private fun Pulse(size: Dp, color: Color, modifier: Modifier) {
-    val progress = rememberInfiniteTransition().animateFloat(
-        initialValue = 0f,
-        targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 1_600, easing = LinearEasing)),
-    )
-    Box(modifier) {
-        Icon(Glyph.Status, size, color, Modifier.alpha(0.25f))
-        Icon(
-            Glyph.Status, size, color,
-            Modifier.drawWithContent {
-                // Состояние читается только при рисовании, поэтому экран не пересобирается на каждый кадр.
-                clipRect(right = this.size.width * progress.value) { this@drawWithContent.drawContent() }
-            },
-        )
+/** Одного роста с кружком бойца в списках и на карте. */
+public val VitalsIconSize: Dp = 24.dp
+
+/** То же для карты. Кружок там мелкий, поэтому рисунок занимает в нём больше места. [glyphs]: рисунки, готовые к рисованию. */
+public fun DrawScope.drawVitals(vitals: Vitals, colors: Palette, glyphs: Map<VitalsSign, Painter>) {
+    val color = colors.of(vitals.paint)
+    val sign = VitalsSign.of(vitals)
+    val side = size.minDimension * max(sign.share, ON_MAP)
+    drawCircle(color, radius = size.minDimension / 2)
+    translate((size.width - side) / 2, (size.height - side) / 2) {
+        with(glyphs.getValue(sign)) { draw(PixelSize(side, side), colorFilter = ColorFilter.tint(colors.inkOn(color))) }
     }
 }
+
+private const val ON_MAP = 2 / 3f

@@ -32,9 +32,10 @@ import app.meshmap.design.SwipeRow
 import app.meshmap.design.SwipedRow
 import app.meshmap.design.SwitchRow
 import app.meshmap.design.Tile
+import app.meshmap.design.UnitColor
 import app.meshmap.design.VitalsIcon
+import app.meshmap.design.VitalsSign
 import app.meshmap.design.WideButton
-import app.meshmap.design.color
 import app.meshmap.design.mapShadow
 import app.meshmap.engine.Vitals
 import app.meshmap.geo.TileSource
@@ -46,7 +47,6 @@ import app.meshmap.map.MapRow
 import app.meshmap.map.MapScene
 import app.meshmap.map.MapSurface
 import app.meshmap.map.MapUnit
-import app.meshmap.preferences.UnitColor
 
 /** Общие части интерфейса, которых на готовых экранах ещё нет. */
 internal fun componentShots(): List<Shot> {
@@ -63,7 +63,7 @@ internal fun componentShots(): List<Shot> {
         },
         Shot("layers") { Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.outside)) { LayersSheet(TileSource.Map, maps, {}, { _, _ -> }, {}) } },
         Shot("layers-many") { Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.outside)) { LayersSheet(null, many, {}, { _, _ -> }, {}) } },
-        Shot("my-color") { Screen("Отряд", {}) { ColorSheet(UnitColor.Azure, {}, {}) } },
+        Shot("my-color") { Screen("Отряд", {}) { ColorSheet(UnitColor.Azure.paint, {}, {}, {}) } },
         Shot("danger") { Screen("Треки", {}) { Dialog("Удалить запись?", "25 декабря, 12:40", "Удалить", {}, {}, danger = true, glyph = Glyph.Trash) } },
         Shot("heading") { Headings() },
     )
@@ -72,7 +72,7 @@ internal fun componentShots(): List<Shot> {
 @Composable
 private fun Parts() = Screen("Части", {}) {
     ScrollColumn {
-        ListRow("Идёт запись", note = "2 ч 14 мин, 5,8 км", padding = ButtonRowPadding, trailing = { RecordButton(true, {}) })
+        ListRow("Трек пишется", note = "2 ч 14 мин, 5,8 км", padding = ButtonRowPadding, trailing = { RecordButton(true, {}) })
         ListRow("Записать трек", padding = ButtonRowPadding, trailing = { RecordButton(false, {}) })
         SwitchRow("Включено", true, {})
         SwitchRow("Выключено", false, {})
@@ -94,19 +94,21 @@ private fun Signs() = Screen("Знаки", {}) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.xl)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m)) { Glyph.entries.forEach { Icon(it) } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m)) { Sign.entries.forEach { Icon(it) } }
-        Row(Modifier.padding(Space.m), Arrangement.spacedBy(Space.xl)) { Vitals.entries.forEach { VitalsIcon(it, 44.dp) } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            VitalsSign.entries.forEach { sign -> VitalsIcon(Vitals(0, "", sign.ordinal, UnitColor.entries[sign.ordinal % UnitColor.entries.size].paint), 40.dp) }
+        }
     }
 }
 
-/** Жив, ранен и мёртв, свежие и старые данные. Слева я и боец с курсом, справа без него. */
+/** Все состояния, свежие и старые данные. Слева я и боец с курсом, справа без него. */
 @Composable
 private fun Headings() {
-    val states = listOf(false, true).flatMap { old -> Vitals.entries.map { it to old } }
+    val states = listOf(false, true).flatMap { old -> (standard + rest).map { it to old } }
     val kinds = listOf(30.0, null).flatMap { heading -> listOf(true, false).map { it to heading } }
     val units = states.flatMapIndexed { row, (vitals, old) ->
         kinds.mapIndexed { column, (isMe, heading) ->
             val label = MapLabel("Лис", MeshmapTheme.colors.text).takeUnless { isMe }
-            MapUnit(row * 4L + column, at(275 - row * 55, column * 70 - 90), heading, label, UnitColor.Pink.color, vitals, old, isMe)
+            MapUnit(row * 4L + column, at(275 - row * 45, column * 70 - 90), heading, label, UnitColor.Pink.paint, vitals, old, isMe)
         }
     }
     MapSurface(MapScene(units = units), remember { MapCamera(Follow.Off) }, null, {}, { _, _ -> }, Modifier.fillMaxSize())

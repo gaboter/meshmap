@@ -6,6 +6,7 @@ import { stage } from '../map/stage.js'
 import { cornersOf, mover } from './move.js'
 
 const KINDS = /\.(kmz|kml|mbtiles|pmtiles|png|jpe?g)$/i
+export const isPicture = name => /\.(png|jpe?g)$/i.test(name)
 
 export const lookAt = (id, look) => wish(post(`/api/maps/${id}/look`, look))
 export const thumbnail = id => picture(`/api/maps/${id}/thumbnail`)
@@ -16,8 +17,8 @@ export function pickFile() {
   input.click()
 }
 
-export async function addFile(file) {
-  if (!KINDS.test(file.name)) return tell('Подойдёт KMZ, KML, MBTiles, PMTiles, PNG или JPG.')
+async function addFile(file) {
+  if (!KINDS.test(file.name)) return tell('Подойдёт KMZ, KML, MBTiles, PMTiles, PNG или JPG')
   const { view } = stage
   const { left, right, x, y } = view.free
   const middle = view.fromScreen({ x, y })
@@ -29,7 +30,7 @@ export async function addFile(file) {
   change({ adding: null })
   if (!added) return
   const map = await appear(id)
-  if (/\.(png|jpe?g)$/i.test(file.name)) change({ tab: 'maps', page: 'place', map: id })
+  if (isPicture(file.name)) change({ tab: 'maps', page: 'place', map: id })
   else goToMap(map)
 }
 

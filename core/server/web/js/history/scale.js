@@ -1,5 +1,5 @@
 // Шкала дня. Для выбранного игрока видно, когда он был на связи и в каком состоянии.
-import { vitalsColors } from '../lib/colors.js'
+import { css } from '../lib/colors.js'
 import { h } from '../lib/vdom.js'
 import { playback } from './playback.js'
 
@@ -45,8 +45,7 @@ function paint(canvas) {
     context.fill()
   }
   if (selected) {
-    const colors = vitalsColors(selected.color)
-    selected.online.forEach(([from, to, vitals]) => piece(from, to, colors[vitals]))
+    selected.online.forEach(([from, to, color]) => piece(from, to, css(color)))
   } else {
     piece(begin, end, '#3e4443')
     if (at > begin) piece(begin, at, '#eceeea')

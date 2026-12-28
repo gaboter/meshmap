@@ -9,23 +9,18 @@ import androidx.compose.ui.graphics.toArgb
 import app.meshmap.design.Palette
 import app.meshmap.engine.Marker
 import app.meshmap.engine.Place
+import app.meshmap.engine.Vitals
 import app.meshmap.geo.Drawing
 import app.meshmap.geo.Viewport
-import kotlin.math.cos
-import kotlin.math.log2
 import kotlin.math.pow
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression.eq
-import org.maplibre.android.style.expressions.Expression.exponential
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.has
-import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.literal
-import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.switchCase
-import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
@@ -40,6 +35,7 @@ import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
@@ -67,9 +63,12 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private var labels = emptyMap<Long, LabelPlace>()
 
     init {
+        // Бойцы сдвигаются каждую секунду, и на каждый сдвиг карта ещё треть секунды рисовала бы плавное появление значков.
+        style.transition = style.transition.run { TransitionOptions(duration, delay, false) }
         style.addLayer(
             LineLayer(TRAILS, TRAILS).withProperties(
                 lineColor(get(COLOR)),
+                lineWidth(TRAIL_WIDTH),
                 lineCap(Property.LINE_CAP_BUTT),
                 lineJoin(Property.LINE_JOIN_ROUND),
             ),
@@ -86,16 +85,16 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     }
 
     fun show(scene: MapScene, images: MapImages) {
-        val first = this.images != images
         prepareImages(scene, images)
         ground.show(scene.background, scene.grid)
-        if (scene.trails != shown.trails || first) showTrails(scene.trails)
-        rings.setGeoJson(collection(listOfNotNull(scene.selection).map { feature(it, RING) }))
-        markers.setGeoJson(collection(scene.markers.map { feature(it.place, it.icon.key) }))
-        groups.setGeoJson(collection(scene.groups.map { feature(it.place, it.key) }))
+        if (scene.trails != shown.trails) showTrails(scene.trails)
+        if (scene.selection != shown.selection) rings.setGeoJson(collection(listOfNotNull(scene.selection).map { feature(it, RING) }))
+        if (scene.markers != shown.markers) markers.setGeoJson(collection(scene.markers.map { feature(it.place, it.icon.key) }))
+        if (scene.groups != shown.groups) groups.setGeoJson(collection(scene.groups.map { feature(it.place, it.key) }))
+        val moved = scene.units != shown.units
         this.images = images
         shown = scene
-        showUnits()
+        if (moved) showUnits()
     }
 
     fun fadeDrawings(opacities: Map<Drawing, Float>) = drawings.fade(opacities)
@@ -134,11 +133,12 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private fun prepareImages(scene: MapScene, images: MapImages) {
         val redraw = this.images != images
         if (redraw) {
-            MapImages.USED.forEach { addImage(it.name, images.sign(it)) }
+            MapImages.MARKERS.forEach { addImage(it.name, images.marker(it)) }
             addImage(RING, images.ring())
         }
         val needed = buildMap<String, () -> ImageBitmap> {
             scene.units.forEach { put(it.key) { images.unit(it) } }
+            scene.units.mapNotNull { it.badge }.forEach { put(it.key) { images.vitals(it) } }
             scene.units.mapNotNull { it.label }.forEach { put(it.key) { images.label(it) } }
             scene.groups.forEach { put(it.key) { images.group(it.members.size, it.worst) } }
             scene.markers.map { it.icon }.filterIsInstance<MarkerIcon.Own>().forEach { put(it.key) { images.own(it.picture) } }
@@ -165,25 +165,12 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
                 },
             ),
         )
-        all.firstNotNullOfOrNull { it.segments.firstOrNull()?.firstOrNull() }?.let(::scaleTrails)
-    }
-
-    /** След шириной два метра на земле, но не тоньше заметной линии на экране. */
-    private fun scaleTrails(place: Place) {
-        val metersPerPixel = METERS_PER_PIXEL_AT_ZOOM_0 * cos(Math.toRadians(place.lat))
-        val realFrom = log2(TRAIL_MIN_WIDTH * metersPerPixel / TRAIL_METERS)
-        val width = interpolate(
-            exponential(2f), zoom(),
-            stop(realFrom, TRAIL_MIN_WIDTH),
-            stop(MAX_ZOOM, TRAIL_MIN_WIDTH * 2.0.pow(MAX_ZOOM - realFrom)),
-        )
-        style.getLayer(TRAILS)?.setProperties(lineWidth(width))
     }
 
     private fun unitFeature(unit: MapUnit): Feature = feature(unit.place, unit.key).apply {
         addBooleanProperty(ME, unit.isMe)
         addNumberProperty(HEADING, unit.heading ?: 0.0)
-        unit.sign?.let { addStringProperty(VITALS, named(it.name)) }
+        unit.badge?.let { addStringProperty(VITALS, named(it.key)) }
         unit.label?.let { addStringProperty(LABEL, named(it.key)) }
         labels[unit.id]?.let {
             addStringProperty(SIDE, it.side.name)
@@ -234,9 +221,10 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private fun Viewport.dpOf(place: Place) = toScreen(place).let { Offset((it.x / density).toFloat(), (it.y / density).toFloat()) }
 
     private val MapUnit.key
-        get() = "unit/$isMe/${color.toArgb()}/${vitals.takeIf { isMe }}/$old/${heading != null}"
+        get() = "unit/$isMe/$paint/${vitals.paint.takeIf { isMe && !vitals.isAlive }}/$old/${heading != null}"
+    private val Vitals.key get() = "vitals/$sign/$paint"
     private val MapLabel.key get() = "label/${color.toArgb()}/$text"
-    private val MapGroup.key get() = "group/${members.size}/$worst"
+    private val MapGroup.key get() = "group/${members.size}/${worst.key}"
     private val MarkerIcon.key
         get() = when (this) {
             is MarkerIcon.Common -> sign.name
@@ -260,9 +248,5 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         const val RING = "ring"
 
         const val TOUCH_RADIUS_DP = 32
-        const val TRAIL_METERS = 2.0
-        const val TRAIL_MIN_WIDTH = 4.0
-        const val MAX_ZOOM = 24.0
-        const val METERS_PER_PIXEL_AT_ZOOM_0 = 78_271.517
     }
 }

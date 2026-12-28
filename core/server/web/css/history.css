@@ -23,7 +23,7 @@
 
 .person.shown-row { padding: 0 0 0 8px }
 .person .open { flex: 1; min-width: 0; height: 48px; display: flex; align-items: center; gap: 12px }
-.person.hidden .vitals { opacity: .5 }
+.person.hidden .sign { opacity: .5 }
 .person.hidden .name { color: var(--secondary) }
 .list-head { display: flex; justify-content: space-between; flex: none; font: var(--caption); color: var(--secondary) }
 .list-head button { font: var(--caption); color: var(--text) }

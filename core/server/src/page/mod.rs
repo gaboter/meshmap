@@ -6,8 +6,9 @@
 //!   в заголовке `X-Meshmap-Key`, а для WebSocket в подпротоколе `key.<ключ>`;
 //! - `GET /api/live` (WebSocket) присылает состояние разделами: `{"game": …}`, `{"server": …}`.
 //!   Сначала все разделы, потом только изменившиеся, см. [`board`];
-//!   У игрока `color` это номер в палитре `web/js/lib/colors.js`. У сервера `reach` говорит, дойдут ли
-//!   телефоны (`clear`, `onlyHere`, `noRule`, `forbidden`), а `hadPhones`, приходил ли хоть один;
+//!   Цвет это `{"type": "ready", "number": …}`, номер в палитре `web/js/lib/colors.js`, или
+//!   `{"type": "own", "rgb": …}`. У сервера `reach` говорит, дойдут ли телефоны
+//!   (`clear`, `onlyHere`, `noRule`, `forbidden`);
 //! - `POST /api/…` с JSON это просьбы человека, см. [`requests`]. Ответ 204 или `{"error": "текст"}`.
 //!   `/api/server/allow-phones` ждёт, пока человек ответит в окне Windows, а `/api/update/check`
 //!   ждёт GitHub и отвечает тем же, что лежит в разделе `update`;

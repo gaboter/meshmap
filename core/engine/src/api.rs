@@ -1,4 +1,4 @@
-use meshmap_proto::{MarkerKind, Vitals};
+use meshmap_proto::{MarkerKind, Paint};
 use meshmap_share::Placement;
 use serde::{Deserialize, Serialize};
 
@@ -76,8 +76,13 @@ pub enum Event {
 
     // Игрок и отряд
     SetCallsign { callsign: String },
-    /// Мой цвет: номер в палитре приложения.
-    SetColor { color: u8 },
+    SetColor { color: PaintType },
+    /// Изменить кнопку состояния. `id` нет: добавить новую.
+    PutButton { id: Option<u16>, title: String, sign: u8, paint: PaintType },
+    /// Убрать кнопку. Если я сейчас в этом состоянии, стану «Жив».
+    RemoveButton { id: u16 },
+    /// Вернуть «Жив», «Ранен» или «Мёртв».
+    RestoreButton { id: u16 },
     CreateSquad { name: String, duration_secs: u32 },
     JoinSquad { code: String },
     /// Карта без отряда и без радио.
@@ -87,7 +92,8 @@ pub enum Event {
     LeaveGame,
 
     // В игре
-    SetVitals { vitals: VitalsType },
+    /// Номер кнопки, которую нажали.
+    SetVitals { vitals: u16 },
     PlaceMarker { lat: f64, lon: f64, kind: MarkerType, lifetime_secs: u32 },
     /// Метка со своим рисунком. `image` это готовый маленький файл в Base64.
     PlaceOwnMarker { lat: f64, lon: f64, title: String, image: String, lifetime_secs: u32 },
@@ -195,8 +201,38 @@ macro_rules! mirror {
     };
 }
 
+/// Цвет на границе с экраном.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum PaintType {
+    /// Номер в палитре приложения.
+    Ready { number: u8 },
+    /// Свой цвет: `0xRRGGBB`.
+    Own { rgb: u32 },
+}
+
+impl From<Paint> for PaintType {
+    fn from(paint: Paint) -> Self {
+        match paint {
+            Paint::Ready(number) => Self::Ready { number },
+            Paint::Own([red, green, blue]) => Self::Own { rgb: u32::from_be_bytes([0, red, green, blue]) },
+        }
+    }
+}
+
+impl From<PaintType> for Paint {
+    fn from(paint: PaintType) -> Self {
+        match paint {
+            PaintType::Ready { number } => Self::Ready(number % Self::READY),
+            PaintType::Own { rgb } => {
+                let [_, red, green, blue] = rgb.to_be_bytes();
+                Self::Own([red, green, blue])
+            }
+        }
+    }
+}
+
 mirror!(
-    /// Имена состояний на границе с Kotlin. Отдельно от чисел в протоколе.
-    VitalsType <=> Vitals { Alive, Wounded, Dead }
+    /// Имена меток на границе с Kotlin. Отдельно от чисел в протоколе.
+    MarkerType <=> MarkerKind { Infantry, Vehicle, Mortar, Sniper, Danger, Rally, Medic, Ammo }
 );
-mirror!(MarkerType <=> MarkerKind { Infantry, Vehicle, Mortar, Sniper, Danger, Rally, Medic, Ammo });

@@ -1,8 +1,7 @@
 // Точки одного игрока по порядку времени. Растёт по мере того, как приходят новые.
 
-/** Между этими точками связи не было. */
-export const GAP = 255
-export const KINDS = { alive: 0, wounded: 1, dead: 2 }
+/** Вместо цвета: между этими точками связи не было. */
+export const GAP = 0xffffffff
 
 const FIELDS = 4
 
@@ -21,28 +20,28 @@ export class Track {
     this.x = new Float32Array(room)
     this.y = new Float32Array(room)
     this.time = new Float32Array(room)
-    /** Состояние на куске от этой точки до следующей или `GAP`. */
-    this.kind = new Uint8Array(room).fill(GAP)
+    /** Цвет куска от этой точки до следующей или `GAP`. */
+    this.color = new Uint32Array(room).fill(GAP)
     this.uploaded = 0
     this.buffers = null
     Track.all.add(this)
   }
 
-  /** `kind`: как раскрасить кусок, который пришёл в эту точку. */
-  add(x, y, time, kind) {
+  /** `color`: цвет куска, который пришёл в эту точку. */
+  add(x, y, time, color) {
     const at = this.count
     if (at === this.x.length) this.grow()
     this.x[at] = x - this.origin.x
     this.y[at] = y - this.origin.y
     this.time[at] = time
-    if (at > 0) this.kind[at - 1] = kind
-    this.kind[at] = GAP
+    if (at > 0) this.color[at - 1] = color
+    this.color[at] = GAP
     this.uploaded = Math.min(this.uploaded, Math.max(0, at - 1))
     this.count++
   }
 
   grow() {
-    for (const name of ['x', 'y', 'time', 'kind']) {
+    for (const name of ['x', 'y', 'time', 'color']) {
       const old = this[name]
       this[name] = new old.constructor(old.length * 2)
       this[name].set(old)
@@ -71,11 +70,11 @@ export class Track {
   upload(gl) {
     if (!this.buffers) {
       this.gl = gl
-      this.buffers = { points: gl.createBuffer(), kinds: gl.createBuffer() }
+      this.buffers = { points: gl.createBuffer(), colors: gl.createBuffer() }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.points)
       gl.bufferData(gl.ARRAY_BUFFER, this.x.length * FIELDS * 4, gl.DYNAMIC_DRAW)
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.kinds)
-      gl.bufferData(gl.ARRAY_BUFFER, this.kind.length, gl.DYNAMIC_DRAW)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.colors)
+      gl.bufferData(gl.ARRAY_BUFFER, this.color.byteLength, gl.DYNAMIC_DRAW)
       this.uploaded = 0
     }
     if (this.uploaded === this.count) return
@@ -87,8 +86,8 @@ export class Track {
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.points)
     gl.bufferSubData(gl.ARRAY_BUFFER, this.uploaded * FIELDS * 4, fresh)
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.kinds)
-    gl.bufferSubData(gl.ARRAY_BUFFER, this.uploaded, this.kind.subarray(this.uploaded, this.count))
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.colors)
+    gl.bufferSubData(gl.ARRAY_BUFFER, this.uploaded * 4, this.color.subarray(this.uploaded, this.count))
     this.uploaded = this.count
   }
 
@@ -106,9 +105,9 @@ export class Track {
     attribute(1, 2, (first + 1) * step)
     attribute(2, 1, first * step + 8)
     attribute(3, 1, (first + 1) * step + 8)
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.kinds)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffers.colors)
     gl.enableVertexAttribArray(4)
-    gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_BYTE, 1, first)
+    gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_INT, 4, first * 4)
     gl.vertexAttribDivisor(4, 1)
   }
 

@@ -96,7 +96,12 @@ async fn obey(app: Arc<App>, mut wishes: UnboundedReceiver<Wish>, tray: TrayHand
     while let Some(wish) = wishes.recv().await {
         match wish {
             Wish::OpenPage => tray::open_in_browser(&address),
-            Wish::CopyLink => drop(app.link().map(|link| tray::copy(&link))),
+            Wish::CopyLink => {
+                if let Some(link) = app.link() {
+                    tray::copy(&link);
+                    app.link_seen();
+                }
+            }
             Wish::StopServer | Wish::Quit => {
                 let (app, asking) = (app.clone(), asking.clone());
                 tokio::spawn(async move {

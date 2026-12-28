@@ -6,8 +6,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import app.meshmap.design.Size
+import app.meshmap.design.UnitColor
+import app.meshmap.design.VitalsIcon
 import app.meshmap.engine.Game
 import app.meshmap.engine.GameCard
+import app.meshmap.engine.Paint
 import app.meshmap.engine.Player
 import app.meshmap.engine.Recording
 import app.meshmap.engine.Vitals
@@ -24,8 +28,11 @@ import app.meshmap.feature.markers.MarkersScreen
 import app.meshmap.feature.markers.NewMarkerScreen
 import app.meshmap.feature.markers.OpenedKitScreen
 import app.meshmap.feature.markers.ShareMarkersScreen
+import app.meshmap.feature.settings.ButtonDraft
+import app.meshmap.feature.settings.EditButtonScreen
 import app.meshmap.feature.settings.HelpDialog
 import app.meshmap.feature.settings.InterfaceScreen
+import app.meshmap.feature.settings.OwnColorScreen
 import app.meshmap.feature.settings.PlayersScreen
 import app.meshmap.feature.settings.Section
 import app.meshmap.feature.settings.SectionNotes
@@ -34,16 +41,21 @@ import app.meshmap.feature.settings.SettingsScreen
 import app.meshmap.feature.settings.SquadCodeScreen
 import app.meshmap.feature.settings.SquadScreen
 import app.meshmap.feature.settings.UpdateState
+import app.meshmap.feature.settings.VitalsButtonsScreen
 import app.meshmap.files.loadPicture
 import app.meshmap.markers.MarkerKit
 import app.meshmap.markers.SharedMarker
+import app.meshmap.preferences.ButtonPlaces
+import app.meshmap.preferences.Spot
 import app.meshmap.preferences.UserSettings
+import app.meshmap.server.ServerStatus
 import app.meshmap.update.Release
+import kotlinx.coroutines.flow.MutableStateFlow
 
 private val nothing = {}
-private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный", server = null)
+private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный")
 private val newVersion = Release("0.3.0", "https://github.com", 41_000_000, sha256 = null)
-private val longNotes = SectionNotes("Полигон у Приозерска, осень.kmz", Recording(on = true, failed = true), "Отряд Северный, вторая группа", "Большой компьютер штаба")
+private val longNotes = SectionNotes("Полигон у Приозерска, осень.kmz", Recording(on = true, failed = true), "Отряд Северный, вторая группа")
 private val computer = Player(50, "Штаб", server = true, vitals = Vitals.Alive, lastHeard = now)
 private val led = game.copy(players = game.players + computer)
 private val followed = crowd.copy(players = crowd.players + computer)
@@ -51,7 +63,10 @@ private val alone = game.copy(players = game.players.take(1))
 private val pictures = FakeKits.kit.value.own.associate { it.id to checkNotNull(loadPicture(samplePicture, 128)) }
 
 /** Вход, список настроек, отряд, интерфейс и метки. */
-internal fun squadShots(landscape: Boolean) = entryShots(landscape) + settingsShots(landscape) + markerShots(landscape)
+internal fun squadShots(landscape: Boolean) = entryShots(landscape) + settingsShots(landscape) + buttonShots(landscape) + markerShots(landscape)
+
+private val olive = Paint.Own(0x7A9426)
+private val online = ServerStatus(ServerStatus.Phase.Online, since = now, delay = 45, receivedAt = now + 60_000)
 
 private fun entryShots(landscape: Boolean): List<Shot> {
     val first = if (landscape) Offset(600f, 60f) else Offset(200f, 130f)
@@ -72,8 +87,9 @@ private fun entryShots(landscape: Boolean): List<Shot> {
 }
 
 private fun settingsShots(landscape: Boolean): List<Shot> {
-    val color = if (landscape) Offset(650f, 70f) else Offset(200f, 410f)
-    val leave = if (landscape) Offset(200f, 345f) else Offset(200f, 462f)
+    val color = if (landscape) Offset(650f, 46f) else Offset(200f, 400f)
+    val leave = if (landscape) Offset(650f, 122f) else Offset(200f, 480f)
+    val list = if (landscape) Offset(600f, 250f) else Offset(140f, 250f)
     val player = if (landscape) Offset(420f, 130f) else Offset(160f, 270f)
     return listOf(
         Shot("settings") { SettingsScreen(notes, nothing, {}, nothing, nothing, nothing) },
@@ -93,8 +109,17 @@ private fun settingsShots(landscape: Boolean): List<Shot> {
         },
         Shot("settings-large", scale = 130) { SettingsFrame(Section.Squad, longNotes, {}, {}, nothing, nothing, nothing) { SettingsScreen(longNotes, nothing, {}, nothing, nothing, nothing) } },
         Shot("settings-solo") { SettingsScreen(notes.copy(squad = null), nothing, {}, nothing, nothing, nothing) },
-        framed("interface", Section.Interface, tap = Offset(320f, 14f)) { InterfaceScreen(UserSettings(scale = 120), {}, nothing, nothing) },
+        framed("interface", Section.Interface) { Interface() },
+        framed("interface-end", Section.Interface, scroll = list) { Interface() },
+        // Ширина 360, как у старых телефонов.
+        framed("interface-narrow", Section.Interface, scale = 109, scroll = list) { Interface() },
+        framed("interface-large", Section.Interface, scale = 130) { Interface() },
+        framed("interface-large-end", Section.Interface, scale = 130, scroll = list) { Interface() },
         Shot("squad") { Squad(led) },
+        Shot("squad-server") { Squad(led, online) },
+        Shot("squad-server-weak") { Squad(led, online.copy(delay = 450)) },
+        Shot("squad-server-lost") { Squad(led, online.copy(phase = ServerStatus.Phase.Lost)) },
+        Shot("squad-color-own", tap = color) { Squad(led, color = olive) },
         Shot("squad-long", scale = 130) { Squad(followed) },
         Shot("squad-color", tap = color) { Squad(led) },
         Shot("squad-leave", tap = leave) { Squad(led) },
@@ -107,6 +132,44 @@ private fun settingsShots(landscape: Boolean): List<Shot> {
         Shot("remove", tap = player) { PlayersScreen(led, {}, nothing) },
     )
 }
+
+/** Кнопки состояния и свой цвет. */
+private fun buttonShots(landscape: Boolean): List<Shot> {
+    val last = if (landscape) Offset(600f, 330f) else Offset(200f, 420f)
+    val delete = last.copy(x = if (landscape) 820f else 340f)
+    val list = if (landscape) Offset(600f, 250f) else Offset(140f, 400f)
+    val long = rest.copy(id = 9, title = "Жду своих у старого моста возле заброшенного склада")
+    val new = ButtonDraft(title = "Отдых")
+    return listOf(
+        buttons("buttons", standard),
+        buttons("buttons-empty", emptyList()),
+        buttons("buttons-long", standard + long + manyButtons.drop(3)),
+        buttons("buttons-large", standard + long, scale = 130),
+        buttons("buttons-swiped", manyButtons.take(4), swipe = last),
+        buttons("buttons-delete", manyButtons.take(4), swipe = last, tap = delete),
+        buttons("buttons-delete-current", manyButtons.take(4), current = rest.id, swipe = last, tap = delete),
+        button("button-new", new),
+        button("button-restore", ButtonDraft(), listOf(Vitals.Wounded)),
+        button("button-edit", ButtonDraft(rest)),
+        button("button-wounded", ButtonDraft(Vitals.Wounded)),
+        button("button-own", new.copy(paint = olive), scroll = list),
+        button("button-long-large", ButtonDraft(long), scale = 130),
+        Shot("own-color") { OwnColorScreen(olive, {}, nothing) },
+        Shot("own-color-dark") { OwnColorScreen(Paint.Own(0x261847), {}, nothing) },
+        Shot("own-color-ready") { OwnColorScreen(UnitColor.Red.paint, {}, nothing) },
+        Shot("own-color-large", scale = 130) { OwnColorScreen(olive, {}, nothing) },
+        Shot("own-color-button") { OwnColorScreen(olive, {}, nothing) { VitalsIcon(new.look(it), Size.iconMain) } },
+    )
+}
+
+private fun buttons(name: String, buttons: List<Vitals>, current: Int = Vitals.ALIVE, scale: Int = 100, swipe: Offset? = null, tap: Offset? = null) =
+    framed(name, Section.Interface, tap, scale, swipe) { VitalsButtonsScreen(buttons, current, nothing, {}, {}, nothing) }
+
+private fun button(name: String, start: ButtonDraft, removed: List<Vitals> = emptyList(), scale: Int = 100, scroll: Offset? = null) =
+    Shot(name, scale = scale, scroll = scroll) {
+        var draft by remember { mutableStateOf(start) }
+        EditButtonScreen(draft, { draft = it }, removed, {}, nothing, nothing, nothing)
+    }
 
 /** Справка поверх настроек. */
 private fun help(name: String, state: UpdateState, scale: Int = 100) = Shot(name, scale = scale) {
@@ -141,13 +204,27 @@ private fun markerShots(landscape: Boolean): List<Shot> {
     )
 }
 
-private fun framed(name: String, section: Section, tap: Offset? = null, content: @Composable () -> Unit) =
-    Shot(name, tap) { SettingsFrame(section, notes, {}, {}, nothing, nothing, nothing, content) }
+private fun framed(
+    name: String,
+    section: Section,
+    tap: Offset? = null,
+    scale: Int = 100,
+    swipe: Offset? = null,
+    scroll: Offset? = null,
+    content: @Composable () -> Unit,
+) = Shot(name, tap, scale = scale, swipe = swipe, scroll = scroll) { SettingsFrame(section, notes, {}, {}, nothing, nothing, nothing, content) }
 
 @Composable
-private fun Squad(game: Game) {
-    var settings by remember { mutableStateOf(UserSettings()) }
-    SquadScreen(game, "Ворон", settings, { settings = it }, nothing, nothing, nothing, nothing, nothing)
+private fun Interface() {
+    var settings by remember { mutableStateOf(UserSettings(places = ButtonPlaces().with(landscape = true, mapOf("me" to Spot(0f, 0f, fromRight = true, fromBottom = true))))) }
+    InterfaceScreen(settings, { settings = it }, nothing, {}, nothing, nothing)
+}
+
+@Composable
+private fun Squad(game: Game, server: ServerStatus? = null, color: Paint = UnitColor.Teal.paint) {
+    var settings by remember { mutableStateOf(UserSettings(color = color)) }
+    val status = remember { MutableStateFlow(server) }
+    SquadScreen(game, "Ворон", settings, status, { settings = it }, nothing, nothing, nothing, nothing, nothing, nothing, nothing)
 }
 
 @Composable

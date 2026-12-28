@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import app.meshmap.engine.Vitals
 import app.meshmap.journal.Journal
 import app.meshmap.journal.Part
 import app.meshmap.journal.error
@@ -22,15 +21,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 public class Presence(private val context: Context, private val journal: Journal) {
     private val service = Intent(context, SessionService::class.java)
     private val notification = SessionNotification(context)
-    private val pressed = Channel<Vitals>(Channel.UNLIMITED)
+    private val pressed = Channel<Int>(Channel.UNLIMITED)
     private val quit = Channel<Unit>(Channel.CONFLATED)
     private var notice: Notice? = null
     private var failed = false
 
-    /** Состояние, которое игрок выбрал кнопкой уведомления. */
-    public val vitals: Flow<Vitals> = pressed.receiveAsFlow()
+    /** Номер состояния, которое игрок выбрал кнопкой уведомления. */
+    public val vitals: Flow<Int> = pressed.receiveAsFlow()
 
-    /** Игрок нажал «Выйти» в уведомлении. */
+    /** Игрок нажал «Закрыть» в уведомлении. */
     public val quits: Flow<Unit> = quit.receiveAsFlow()
 
     init {
@@ -86,7 +85,7 @@ public class Presence(private val context: Context, private val journal: Journal
 
     /** До Android 12 кнопка срабатывает и на заблокированном телефоне, поэтому там открываем приложение. */
     private fun onPressed(intent: Intent) {
-        val vitals = intent.getStringExtra(SessionNotification.VITALS)?.let(Vitals::valueOf)
+        val vitals = intent.getIntExtra(SessionNotification.VITALS, NONE).takeIf { it != NONE }
         val unguarded = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         when {
             unguarded && context.getSystemService(KeyguardManager::class.java).isKeyguardLocked ->
@@ -97,6 +96,7 @@ public class Presence(private val context: Context, private val journal: Journal
     }
 
     private companion object {
+        const val NONE = -1
         const val FAREWELL_MS = 2_000L
         const val CHECK_MS = 50L
     }

@@ -113,7 +113,7 @@ private fun <T> PickMarkers(
     }
     val button = @Composable {
         WideButton(
-            "${action.verb} ${markersCount(picked.size)}", { onDone(markers.filter(picked::contains)) },
+            if (picked.isEmpty()) action.verb else "${action.verb} ${markersCount(picked.size)}", { onDone(markers.filter(picked::contains)) },
             glyph = action.glyph, primary = true, enabled = picked.isNotEmpty(), danger = action.danger,
         )
     }

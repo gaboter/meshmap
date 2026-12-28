@@ -60,6 +60,13 @@ public fun formatSize(bytes: Long): String {
     }
 }
 
+/** «12 из 30 МБ», а если единицы разные, «800 КБ из 30 МБ». */
+public fun formatProgress(loaded: Long, total: Long): String {
+    val (ready, readyUnit) = formatSize(loaded).split(' ')
+    val (all, unit) = formatSize(total).split(' ')
+    return if (readyUnit == unit) "$ready из $all $unit" else "$ready $readyUnit из $all $unit"
+}
+
 /** «3 ч 10 мин», «4 мин», «20 с». */
 public fun formatDuration(ms: Long): String {
     val minutes = ms / 60_000

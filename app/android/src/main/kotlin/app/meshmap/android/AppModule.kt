@@ -102,8 +102,8 @@ val appModule = module {
         GitHubUpdates(OkHttpClient(), get<DeviceInfo>().app, File(context.cacheDir, "update"), get(), context::isOurUpdate)
     }
     single<Updates> { get<GitHubUpdates>() }
-    single<PlaceSearch> { OpenStreetMapSearch() }
-    single { TileLibrary(androidContext(), get()) }
+    single<PlaceSearch> { OpenStreetMapSearch(get<DeviceInfo>().app) }
+    single { TileLibrary(androidContext(), get(), get<DeviceInfo>().app) }
     single<OfflineMaps> { get<TileLibrary>() }
     single<Coverage> { get<TileLibrary>().coverage }
     // Одна на всё приложение: после настроек карта остаётся на том же месте.

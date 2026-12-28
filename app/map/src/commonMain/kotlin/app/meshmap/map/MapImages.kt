@@ -15,9 +15,9 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -39,6 +39,10 @@ import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Palette
 import app.meshmap.design.Radius
 import app.meshmap.design.Sign
+import app.meshmap.design.VitalsIconSize
+import app.meshmap.design.VitalsSign
+import app.meshmap.design.drawVitals
+import app.meshmap.design.of
 import app.meshmap.design.rememberGlyphPainter
 import app.meshmap.design.rememberSignPainter
 import app.meshmap.design.title
@@ -55,7 +59,8 @@ import kotlin.math.roundToInt
  */
 internal class MapImages(
     private val density: Density,
-    private val signs: Map<Sign, Painter>,
+    private val markers: Map<Sign, Painter>,
+    private val glyphs: Map<VitalsSign, Painter>,
     private val measurer: TextMeasurer,
     private val unknown: Painter,
     private val labelStyle: TextStyle,
@@ -65,21 +70,20 @@ internal class MapImages(
     private val outline = palette.outline
 
     /** Рисунки появляются не сразу: они читаются из файлов приложения. */
-    val ready: Boolean get() = (signs.values + unknown).all { it.intrinsicSize != Size.Unspecified && it.intrinsicSize.minDimension > 0f }
+    val ready: Boolean get() = (markers.values + glyphs.values + unknown).all { it.intrinsicSize != Size.Unspecified && it.intrinsicSize.minDimension > 0f }
 
-    fun sign(sign: Sign): ImageBitmap {
-        val painter = signs.getValue(sign)
-        val side = if (sign in MARKERS) MARKER_SIZE else VITALS_SIZE
-        return draw(side, side) { with(painter) { draw(size) } }
-    }
+    fun marker(sign: Sign): ImageBitmap = draw(MARKER_SIZE, MARKER_SIZE) { with(markers.getValue(sign)) { draw(size) } }
+
+    fun vitals(vitals: Vitals): ImageBitmap = draw(VitalsIconSize, VitalsIconSize) { drawVitals(vitals, palette, glyphs) }
 
     /** Капля бойца без знака состояния. */
     fun unit(unit: MapUnit): ImageBitmap {
         val directed = unit.heading != null
+        val paint = unit.paint ?: palette.self
         val painter = if (unit.isMe) {
-            MePainter(unit.color.takeOrElse { palette.self }, palette, unit.vitals, hollow = unit.old, directed)
+            MePainter(paint, palette, unit.vitals, hollow = unit.old, directed)
         } else {
-            AllyPainter(unit.color, outline, hollow = unit.old, directed)
+            AllyPainter(palette.of(paint), outline, hollow = unit.old, directed)
         }
         return draw(DROP_SIZE, DROP_SIZE) { with(painter) { draw(size) } }
     }
@@ -114,7 +118,7 @@ internal class MapImages(
         constraints = Constraints(maxWidth = with(density) { LABEL_MAX_WIDTH.roundToPx() }),
     )
 
-    /** Круг с числом бойцов. Если среди них есть раненый или мёртвый, он виден в углу. */
+    /** Круг с числом бойцов. [worst] виден в углу. */
     fun group(count: Int, worst: Vitals): ImageBitmap = draw(GROUP_SIZE, GROUP_SIZE) {
         val radius = 24.dp.toPx()
         val border = 3.dp.toPx()
@@ -122,12 +126,12 @@ internal class MapImages(
         drawCircle(palette.text, radius - border / 2, style = Stroke(border))
         val text = measurer.measure("$count", countStyle.copy(color = palette.text), maxLines = 1)
         drawText(text, topLeft = center - Offset(text.size.width / 2f, text.size.height / 2f))
-        val sign = Sign.of(worst) ?: return@draw
-        val side = 28.dp.toPx()
-        translate(left = size.width - side) {
+        if (worst.isAlive) return@draw
+        val side = BADGE_SIZE.toPx()
+        inset(left = size.width - side, top = 0f, right = 0f, bottom = size.height - side) {
             // Отделяет знак от круга под ним.
-            drawCircle(outline, radius = 12.5.dp.toPx(), center = Offset(side / 2, side / 2))
-            with(signs.getValue(sign)) { draw(Size(side, side)) }
+            drawCircle(outline)
+            inset(BADGE_BORDER.toPx()) { drawVitals(worst, palette, glyphs) }
         }
     }
 
@@ -163,16 +167,14 @@ internal class MapImages(
 
     companion object {
         private val DROP_SIZE = 44.dp
-        private val VITALS_SIZE = 32.dp
         private val MARKER_SIZE = 44.dp
         private val RING_SIZE = 60.dp
         private val GROUP_SIZE = 60.dp
+        private val BADGE_SIZE = 25.dp
+        private val BADGE_BORDER = 2.dp
         private val LABEL_PADDING = 6.dp
         private val LABEL_MAX_WIDTH = 160.dp
-        private val MARKERS = setOf(
-            Sign.Infantry, Sign.Vehicle, Sign.Mortar, Sign.Sniper, Sign.Danger, Sign.Rally, Sign.Medic, Sign.Ammo,
-        )
-        val USED = MARKERS + listOf(Sign.Wounded, Sign.Dead)
+        val MARKERS = listOf(Sign.Infantry, Sign.Vehicle, Sign.Mortar, Sign.Sniper, Sign.Danger, Sign.Rally, Sign.Medic, Sign.Ammo)
     }
 }
 
@@ -183,8 +185,9 @@ internal fun rememberMapImages(): MapImages {
     val colors = MeshmapTheme.colors
     val type = MeshmapTheme.type
     val unknown = rememberGlyphPainter(Glyph.Marker)
-    val signs = MapImages.USED.associateWith { rememberSignPainter(it) }
-    return remember(density, measurer, colors, type, unknown.intrinsicSize, signs.values.map { it.intrinsicSize }) {
-        MapImages(density, signs, measurer, unknown, type.caption, type.title, colors)
+    val markers = MapImages.MARKERS.associateWith { rememberSignPainter(it) }
+    val glyphs = VitalsSign.entries.associateWith { rememberGlyphPainter(it.glyph) }
+    return remember(density, measurer, colors, type, unknown.intrinsicSize, (markers.values + glyphs.values).map { it.intrinsicSize }) {
+        MapImages(density, markers, glyphs, measurer, unknown, type.caption, type.title, colors)
     }
 }

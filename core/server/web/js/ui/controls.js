@@ -1,6 +1,5 @@
 // Детали, из которых собраны все экраны.
 import { h } from '../lib/vdom.js'
-import { AllyIcon } from './ally.js'
 
 export const Icon = (name, size = '') => h('svg', { class: `icon ${size}` }, h('use', { href: `/icons.svg#${name}` }))
 export const Sign = (name, size) => h('img', { class: 'sign', src: `/signs/${name}.svg`, alt: '', draggable: 'false', style: size && `width:${size}px;height:${size}px` })
@@ -21,6 +20,9 @@ export const Toggle = (text, on, onChange, { note, low = false } = {}) =>
   h('button', { class: `row ${low ? 'low' : ''}`, role: 'switch', 'aria-checked': String(on), onClick: () => onChange(!on) },
     Words(text, note), h('span', { class: `toggle ${on ? 'on' : ''}` }))
 
+/** Полоска по низу строки. `total` может быть ещё неизвестен. */
+export const Progress = (done, total) => h('div', { class: 'progress' }, h('i', { style: `width:${total ? (done / total) * 100 : 0}%` }))
+
 /** Пары «что» и «сколько». Пустые строки пропускаются. */
 export const Metrics = lines => h('div', { class: 'metrics' }, lines.filter(Boolean).map(([what, value]) => h('div', null, what, h('b', null, value))))
 
@@ -40,12 +42,6 @@ export const Title = (text, note) => h('div', { class: 'words' }, h('h1', { titl
 export const Back = (text, onBack) => h('div', { class: 'top' }, IconButton('back', 'Назад', onBack, { big: true }), h('h1', { title: text }, text))
 export const Hint = text => h('p', { class: 'hint' }, text)
 export const Space = () => h('div', { class: 'space' })
-
-const VITALS = { alive: 'Жив', wounded: 'Ранен', dead: 'Мёртв' }
-export const vitalsTitle = vitals => VITALS[vitals]
-
-/** Тот же знак бойца, что на карте. */
-export const UnitIcon = ({ vitals, color, old }) => h('span', { class: 'vitals' }, vitals === 'alive' ? AllyIcon(color, old) : Sign(`unit_${vitals}`))
 
 const RACK = 'M4 4H18C19.1 4 20 4.9 20 6V9C20 10.1 19.1 11 18 11H4C2.9 11 2 10.1 2 9V6C2 4.9 2.9 4 4 4ZM4 13H18C19.1 13 20 13.9 20 15V18C20 19.1 19.1 20 18 20H4C2.9 20 2 19.1 2 18V15C2 13.9 2.9 13 4 13ZM6 7.5H6.01M6 16.5H6.01M10 7.5H12M10 16.5H12'
 const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }

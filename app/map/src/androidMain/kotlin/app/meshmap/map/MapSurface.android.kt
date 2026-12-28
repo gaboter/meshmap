@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -22,11 +21,7 @@ import app.meshmap.design.yieldToSystemGestures
 import app.meshmap.engine.Event
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.engine.Place
-import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapLibreMapOptions
-import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
 
 @Composable
 public actual fun MapSurface(

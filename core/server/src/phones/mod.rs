@@ -10,7 +10,7 @@ mod socket;
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use axum::body::Bytes;
@@ -29,7 +29,8 @@ const OUTBOX: usize = 1024;
 pub struct Phones {
     links: Mutex<HashMap<u32, Phone>>,
     last_link: AtomicU32,
-    came: Mutex<Came>,
+    /// Хоть один телефон уже приходил из этой сети.
+    had_wifi: AtomicBool,
     traffic: Traffic,
     changes: watch::Sender<()>,
 }
@@ -40,13 +41,6 @@ struct Phone {
     /// Номер игрока. `None`, пока телефон не представился.
     player: Option<u32>,
     by_link: bool,
-}
-
-/// Кто приходил с тех пор, как программа работает.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Came {
-    pub by_wifi: bool,
-    pub by_link: bool,
 }
 
 enum Out {
@@ -72,7 +66,7 @@ pub struct TrafficNow {
 
 impl Default for Phones {
     fn default() -> Self {
-        Self { links: Mutex::default(), last_link: AtomicU32::new(0), came: Mutex::default(), traffic: Traffic::default(), changes: watch::channel(()).0 }
+        Self { links: Mutex::default(), last_link: AtomicU32::new(0), had_wifi: AtomicBool::new(false), traffic: Traffic::default(), changes: watch::channel(()).0 }
     }
 }
 
@@ -88,8 +82,8 @@ impl Phones {
         links.values().filter(|phone| phone.by_link).filter_map(|phone| phone.player).collect::<BTreeSet<_>>().len()
     }
 
-    pub fn came(&self) -> Came {
-        *self.came.lock().unwrap()
+    pub fn had_wifi(&self) -> bool {
+        self.had_wifi.load(Ordering::Relaxed)
     }
 
     pub fn traffic(&self) -> TrafficNow {
@@ -147,8 +141,7 @@ impl Phones {
     fn introduce(&self, link: u32, player: u32) {
         if let Some(phone) = self.links.lock().unwrap().get_mut(&link) {
             phone.player = Some(player);
-            let mut came = self.came.lock().unwrap();
-            *(if phone.by_link { &mut came.by_link } else { &mut came.by_wifi }) = true;
+            self.had_wifi.fetch_or(!phone.by_link, Ordering::Relaxed);
         }
         self.changes.send_replace(());
     }

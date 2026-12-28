@@ -37,7 +37,7 @@ export async function wish(work) {
     await work
     return true
   } catch (error) {
-    tell(error instanceof Refused ? error.message : 'Программа не отвечает.')
+    tell(error instanceof Refused ? error.message : 'Программа не отвечает')
     return false
   }
 }

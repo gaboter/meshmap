@@ -22,7 +22,6 @@ import app.meshmap.design.Card
 import app.meshmap.design.Dialog
 import app.meshmap.design.Empty
 import app.meshmap.design.Glyph
-import app.meshmap.design.ProgressRow
 import app.meshmap.design.Screen
 import app.meshmap.design.ScrollColumn
 import app.meshmap.design.SheetDialog
@@ -42,7 +41,7 @@ import app.meshmap.map.MapThumbnail
 import app.meshmap.session.RadioStatus
 
 /**
- * [onOpen]: карта уже выбрана, осталось показать игру. [onMove]: осталось открыть [MoveMapScreen].
+ * [onOpen]: камера уже у этой карты, осталось показать игру. [onMove]: осталось открыть [MoveMapScreen].
  * [onShared]: карта предложена отряду, осталось коротко об этом сказать.
  */
 @Composable
@@ -71,7 +70,7 @@ public fun MyMapsScreen(
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             (adding as? Adding.Working)?.let { work ->
-                item { ProgressRow(work.name, "Готовится, ${(work.progress * 100).toInt()}%", work.progress, model::cancelAdding) }
+                item { LoadingRow(work.name, "Готовится, ${(work.progress * 100).toInt()}%", work.progress, model::cancelAdding) }
             }
             items(incoming, key = { it.id }) { map -> IncomingRow(map, model, swiped) }
             items(maps, key = { it.id }) { map ->
@@ -89,7 +88,7 @@ public fun MyMapsScreen(
     opened?.let { map ->
         AboutMapSheet(
             map = map,
-            onOpen = { model.open(map); onOpen() },
+            onOpen = { model.showOnMap(map); onOpen() },
             onMove = { if (model.startMoving(map)) onMove() },
             onShare = { model.share(map, share) },
             onShareWithSquad = { model.shareWithSquad(map) }.takeIf { inSquad },
@@ -98,7 +97,7 @@ public fun MyMapsScreen(
     }
     deleting?.let { map ->
         Dialog(
-            title = "Удалить ${map.name}?",
+            title = "Удалить «${map.name}»?",
             text = null,
             confirm = "Удалить",
             onConfirm = { model.delete(map); deleting = null },
@@ -124,7 +123,7 @@ private fun AboutMapSheet(
         onDismiss,
         header = { SheetHeader(map.name, onDismiss, header, formatDate(map.addedAt)) { MapThumbnail(map.thumbnail, Glyph.Layers) } },
     ) {
-        WideButton("Открыть", closing(onOpen), glyph = Glyph.Map, primary = true, toStart = true)
+        WideButton("Показать на карте", closing(onOpen), glyph = Glyph.Map, primary = true, toStart = true)
         if (map.canMove) WideButton("Изменить положение", closing(onMove), Modifier.padding(top = Space.s), Glyph.Move, toStart = true)
         WideButton("Поделиться", closing(onShare), Modifier.padding(top = Space.s), Glyph.Share, toStart = true)
         if (onShareWithSquad != null) {
@@ -180,12 +179,12 @@ public fun AddMapScreen(model: MapsViewModel, onFile: () -> Unit, onPicture: () 
     Screen("Добавить карту", onBack) {
         ScrollColumn {
             Card(Glyph.Layers, "Файл карты", FORMATS, pickFile)
-            Card(Glyph.Picture, "Картинка", "JPG, PNG, WebP", pickPicture)
+            Card(Glyph.Picture, "Фото карты", "JPG, PNG, WebP", pickPicture)
         }
     }
     if (model.draftFailed) {
         val close = { model.draftFailed = false }
-        Dialog("Картинка не открылась", "Нужна JPG, PNG или WebP.", "Выбрать другую", { close(); pickPicture() }, close)
+        Dialog("Изображение не открылось", "Нужно JPG, PNG или WebP.", "Выбрать другое", { close(); pickPicture() }, close)
     }
 }
 

@@ -53,6 +53,7 @@ import app.meshmap.design.SwitchRow
 import app.meshmap.design.WideButton
 import app.meshmap.design.clipSwiped
 import app.meshmap.design.formatDate
+import app.meshmap.design.formatProgress
 import app.meshmap.design.formatSize
 import app.meshmap.design.isLandscape
 import app.meshmap.design.scrollbar
@@ -65,7 +66,7 @@ import app.meshmap.map.MapThumbnail
 import app.meshmap.map.ZoomButtons
 import app.meshmap.map.rememberGrid
 
-private const val HINT = "Город, место или координаты"
+private const val HINT = "Место или координаты"
 
 @Composable
 public fun OfflineMapsScreen(model: MapsViewModel, onSearch: () -> Unit, onPick: () -> Unit, onBack: () -> Unit) {
@@ -85,7 +86,7 @@ public fun OfflineMapsScreen(model: MapsViewModel, onSearch: () -> Unit, onPick:
         ) {
             item {
                 SwitchRow(
-                    title = "Сохранять просмотренное",
+                    title = "Автосохранение карты",
                     checked = viewed.saving,
                     onChange = { on ->
                         model.saveViewed(on)
@@ -99,7 +100,7 @@ public fun OfflineMapsScreen(model: MapsViewModel, onSearch: () -> Unit, onPick:
             }
             if (regions.isEmpty()) item { Empty("Скачанных карт нет", glyph = Glyph.Map) }
         }
-        WideButton("Выбрать на карте", { model.regionTarget = null; onPick() }, glyph = Glyph.Map, primary = true)
+        WideButton("Выбрать участок", { model.regionTarget = null; onPick() }, glyph = Glyph.Map, primary = true)
     }
 
     opened?.let { region ->
@@ -124,7 +125,7 @@ public fun OfflineMapsScreen(model: MapsViewModel, onSearch: () -> Unit, onPick:
     }
     if (clearing) {
         Dialog(
-            title = "Удалить сохранённое?",
+            title = "Удалить автосохранение?",
             text = "Освободится ${formatSize(viewed.bytes)}. Без интернета эти места не откроются.",
             confirm = "Удалить",
             onConfirm = { model.clearViewed(); clearing = false },
@@ -147,13 +148,13 @@ private fun RegionRow(region: OfflineRegion, swiped: SwipedRow, onOpen: () -> Un
             padding = ButtonRowPadding, trailing = { IconButton(Glyph.Close, "Отменить", onCancel) },
         )
         is RegionState.Loading ->
-            ProgressRow(region.name, "${formatSize(state.loaded)} из ${formatSize(state.total)}", state.progress, onCancel)
+            ProgressRow(region.name, formatProgress(state.loaded, state.total), state.progress, onCancel)
         is RegionState.WaitingForInternet ->
             ProgressRow(region.name, "Ждёт интернета, ${(state.progress * 100).toInt()}%", state.progress, onCancel)
     }
 }
 
-/** Поиск места, карту которого надо скачать. Слишком большое место открывается на карте, чтобы выбрать его часть. */
+/** Поиск места, карту которого надо скачать. Строка открывает место на карте, стрелка сразу качает, если оно не слишком большое. */
 @Composable
 public fun FindRegionScreen(model: MapsViewModel, onDownload: () -> Unit, onPick: () -> Unit, onBack: () -> Unit) {
     val search by model.search.collectAsStateWithLifecycle()
@@ -164,13 +165,14 @@ public fun FindRegionScreen(model: MapsViewModel, onDownload: () -> Unit, onPick
     }
     fun pick(place: FoundPlace) {
         model.forgetSearch()
-        if (model.sizeOf(place.bounds).tooBig) {
-            model.regionTarget = place
-            onPick()
-        } else {
-            model.download(place.title, place.bounds)
-            onDownload()
-        }
+        model.regionTarget = place
+        onPick()
+    }
+    fun download(place: FoundPlace) {
+        if (model.sizeOf(place.bounds).tooBig) return pick(place)
+        model.forgetSearch()
+        model.download(place.title, place.bounds)
+        onDownload()
     }
     val field = @Composable {
         SearchField(
@@ -179,14 +181,14 @@ public fun FindRegionScreen(model: MapsViewModel, onDownload: () -> Unit, onPick
         )
     }
     Column(
-        Modifier.fillMaxSize().background(MeshmapTheme.colors.window).safeDrawingPadding().imePadding().padding(Space.l, Space.m),
+        Modifier.fillMaxSize().background(MeshmapTheme.colors.window).safeDrawingPadding().imePadding().padding(Space.s, Space.m),
         Arrangement.spacedBy(Space.s),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             BackButton(onBack, beforeLeaving = model::forgetSearch)
             field()
         }
-        FoundPlaces(search, Modifier.fillMaxWidth(), ::note, Glyph.Download, ::pick)
+        FoundPlaces(search, ::note, ::download, ::pick)
     }
 }
 
@@ -224,12 +226,12 @@ public fun PickRegionScreen(model: MapsViewModel, onDownload: () -> Unit, onBack
             ZoomButtons(camera)
             CreditBelow(background)
             MainButton(
-                text = if (size?.tooBig == true) "Слишком большая область" else "Скачать, около ${formatSize(size?.bytes ?: 0)}",
+                text = if (size?.tooBig == true) "Приблизьте карту" else "Скачать, около ${formatSize(size?.bytes ?: 0)}",
                 onClick = {
                     if (bounds != null) model.download(target?.title, bounds)
                     onDownload()
                 },
-                glyph = Glyph.Download.takeIf { size?.tooBig != true },
+                glyph = Glyph.Download,
                 enabled = size?.tooBig == false,
             )
         }

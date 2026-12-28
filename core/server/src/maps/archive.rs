@@ -24,9 +24,9 @@ pub struct Archive {
 
 impl Archive {
     pub fn open(path: &Path) -> Result<Self> {
-        let zip = ZipArchive::new(File::open(path)?).map_err(|_| NotAMap::new("Архив KMZ испорчен."))?;
+        let zip = ZipArchive::new(File::open(path)?).map_err(|_| NotAMap::new("Архив KMZ испорчен"))?;
         if zip.len() > MAX_FILES {
-            return Err(NotAMap::new("В архиве слишком много файлов."));
+            return Err(NotAMap::new("В архиве слишком много файлов"));
         }
         Ok(Self { zip, left: MAX_UNPACKED })
     }
@@ -40,8 +40,8 @@ impl Archive {
             .filter(|name| name.to_lowercase().ends_with(".kml"))
             .min_by_key(|name| (name.matches('/').count(), name.len()))
             .map(Cow::into_owned)
-            .ok_or_else(|| NotAMap::new("В архиве нет карты KML."))?;
-        let bytes = self.read(&main, MAX_KML)?.ok_or_else(|| NotAMap::new("В архиве нет карты KML."))?;
+            .ok_or_else(|| NotAMap::new("В архиве нет карты KML"))?;
+        let bytes = self.read(&main, MAX_KML)?.ok_or_else(|| NotAMap::new("В архиве нет карты KML"))?;
         Ok(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_owned())
     }
 
@@ -59,7 +59,7 @@ impl Archive {
         let mut bytes = Vec::new();
         file.take(limit + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > limit {
-            return Err(NotAMap::new("Карта слишком большая: распакованная она больше 500 МБ."));
+            return Err(NotAMap::new("Карта слишком большая: распакованная она больше 500 МБ"));
         }
         self.left -= bytes.len() as u64;
         Ok(Some(bytes))

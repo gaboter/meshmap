@@ -4,7 +4,7 @@
 #page > * { position: fixed }
 
 .menu { left: 0; top: 0; bottom: 0; width: var(--menu); display: flex; flex-direction: column; gap: 8px; padding: 16px 8px; background: var(--window) }
-.menu .logo { width: 38px; height: 38px; margin: 4px 21px 14px; flex: none }
+.menu .logo { width: 48px; height: 48px; margin: 0 16px 16px; flex: none }
 .menu button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 72px; flex: none; border-radius: var(--radius); font: var(--caption) }
 .menu button:hover { background: var(--raised) }
 .menu button.on { background: var(--active); color: var(--on-active) }
@@ -63,7 +63,6 @@ h1 { font-size: 24px; line-height: 32px; font-weight: 600; overflow: hidden; tex
 .start { width: 960px; margin: 24px auto }
 .start.one { width: 464px }
 .start .logo { display: block; width: 493px; height: 97px; margin-bottom: 63px }
-.start.one .logo { width: 464px; height: auto }
 .start .cards { display: flex; align-items: flex-start; gap: 32px }
 .start .card { width: 464px }
 .start .card p { color: var(--secondary) }

@@ -51,7 +51,7 @@ pub fn read(text: &str) -> Result<Kml> {
         drawing.areas.extend(edges.map(|edge| Zone { edge, fill: fill.clone(), line: color.clone() }));
 
         let used = drawing.strokes.last().map_or(0, |line| line.places.len()) + drawing.areas.last().map_or(0, |area| area.edge.len()) + 1;
-        left = left.checked_sub(used).ok_or_else(|| NotAMap::new("В файле слишком много точек."))?;
+        left = left.checked_sub(used).ok_or_else(|| NotAMap::new("В файле слишком много точек"))?;
     }
     let name = all(root, "Document").next().and_then(|document| text_of(document, "name")).map(str::to_owned);
     Ok(Kml { name, drawing })

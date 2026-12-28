@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,11 +34,19 @@ import app.meshmap.design.floating
 import app.meshmap.design.mapShadow
 import app.meshmap.geo.TileSource
 
-/** Кнопка поверх карты. */
+/** Кнопка поверх карты. [active]: выбрана. */
 @Composable
-public fun FloatingButton(name: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+public fun FloatingButton(
+    name: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val colors = MeshmapTheme.colors
     Box(
-        modifier.floating().clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = name },
+        modifier.floating(color = if (active) colors.active else colors.float).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = name; selected = active },
         contentAlignment = Alignment.Center,
     ) { content() }
 }

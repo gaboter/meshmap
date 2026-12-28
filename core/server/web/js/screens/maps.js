@@ -1,10 +1,10 @@
 // С3–С3г: свои карты.
 import { get, wish } from '../lib/api.js'
-import { date, length, size } from '../lib/format.js'
+import { area, date, size } from '../lib/format.js'
 import { change, state, tell } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
 import { stage } from '../map/stage.js'
-import { goToMap, lookAt, pickFile, removeMap, thumbnail } from '../maps/actions.js'
+import { goToMap, isPicture, lookAt, pickFile, removeMap, thumbnail } from '../maps/actions.js'
 import { Placing } from '../maps/placing.js'
 import { Back, Button, Hint, Icon, IconButton, Metrics, Search, Space, Title } from '../ui/controls.js'
 
@@ -38,14 +38,10 @@ async function showThumbnail(el, id) {
 }
 
 function MapPage(map) {
-  const show = () => {
-    if (!map.shown) lookAt(map.id, { shown: true })
-    goToMap(map)
-  }
   return [
     Back(map.name, () => change({ page: null, map: null })),
     Metrics([['Добавлена', date(map.addedAt)], ['Размер файла', size(map.bytes)], ['Точек', map.points]]),
-    Button('Показать на карте', 'map', show, { kind: 'main', disabled: !map.bounds }),
+    Button('Показать на карте', 'map', () => goToMap(map), { kind: 'main', disabled: !map.bounds }),
     map.canMove && Button('Изменить положение', 'move', () => {
       goToMap(map)
       change({ page: 'place' })
@@ -58,7 +54,10 @@ function MapPage(map) {
 /** Экран положения. Пока инструмент не взял карту, показывать нечего. */
 function Place(map) {
   const { tool } = stage.view ?? {}
-  if (!(tool instanceof Placing) || tool.map.id !== map.id) return [Back('Положение', () => change({ page: 'map' }))]
+  // Картинку кладут на место с нуля, поэтому ей нужен поиск.
+  const alone = isPicture(map.name)
+  const title = Back(alone ? map.name : 'Положение', () => change({ page: 'map' }))
+  if (!(tool instanceof Placing) || tool.map.id !== map.id) return title
   const opacity = tool.opacity ?? map.opacity
   const { width, height } = tool.size
   const setOpacity = value => {
@@ -73,10 +72,10 @@ function Place(map) {
     change({})
   }
   return [
-    Back('Положение', () => change({ page: 'map' })),
-    PlaceSearch(),
+    title,
+    alone && PlaceSearch(),
     Opacity(opacity, setOpacity, saveOpacity),
-    Metrics([['Поворот', `${tool.turn}°`], ['Ширина', length(width)], ['Высота', length(height)]]),
+    Metrics([['Поворот', `${tool.turn}°`], ['Размер', area(width, height)]]),
     Hint('Тяните картинку мышью, углы меняют размер, круглая ручка поворачивает.'),
     Space(),
     Button('Вернуть как было', 'undo', undo),
@@ -113,12 +112,12 @@ function PlaceSearch() {
     let found
     await wish(get(`/api/search?q=${encodeURIComponent(state.search)}`).then(list => (found = list)))
     if (mine !== searching || !found) return
-    if (!found.length) tell('Ничего не нашлось.')
+    if (!found.length) tell('Ничего не нашлось')
     if (found.length === 1) goToFound(found[0])
     else change({ found })
   }
   return h('div', { class: 'found', onKeydown: find },
-    Search('Город, место или координаты', state.search, search => change({ search, found: null })),
+    Search('Место или координаты', state.search, search => change({ search, found: null })),
     state.found?.map((place, number) =>
       h('button', { key: number, class: 'row low press', onClick: () => goToFound(place) }, h('span', { class: 'words' }, h('div', null, place.title), place.note && h('div', { class: 'note' }, place.note)))))
 }

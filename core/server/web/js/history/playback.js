@@ -53,7 +53,7 @@ class Playback {
     this.start = start
     const day = await Day.load(this.game, start, start + DAY_MS).catch(error => {
       writeJournal(error, 'история')
-      tell('История не прочиталась.')
+      tell('История не прочиталась')
       return new Day(this.game, start, start + DAY_MS)
     })
     // Пока день читался, могли открыть другой или уйти.
@@ -155,7 +155,7 @@ class Playback {
       const pale = !!selected && walker !== selected
       const unit = walker.at(this.at)
       if (unit) units.push({ id: walker.id, name: walker.name, pale, ...unit })
-      lines.push({ track: walker.track, color: walker.color, from: Math.max(0, this.at - this.span), to: this.at, pale })
+      lines.push({ track: walker.track, from: Math.max(0, this.at - this.span), to: this.at, pale })
     }
     return { units, lines }
   }

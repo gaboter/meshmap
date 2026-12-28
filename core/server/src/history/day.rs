@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use meshmap_engine::{PaintType, VitalsSnapshot};
 use serde::Serialize;
 
 use super::Point;
@@ -16,12 +17,15 @@ pub struct Day {
     players: BTreeMap<u32, Track>,
 }
 
-#[derive(Debug, Default)]
-struct Track {
-    callsign: String,
-    color: u8,
-    vitals: Vec<(i64, u8)>,
-    points: Vec<Point>,
+#[derive(Debug)]
+pub(super) struct Track {
+    pub callsign: String,
+    pub color: PaintType,
+    /// С какого времени какое состояние.
+    pub vitals: Vec<(i64, u16)>,
+    /// Вид каждого состояния из `vitals`.
+    pub looks: Vec<VitalsSnapshot>,
+    pub points: Vec<Point>,
 }
 
 #[derive(Serialize)]
@@ -35,10 +39,11 @@ struct Header<'a> {
 struct Entry<'a> {
     id: u32,
     callsign: &'a str,
-    color: u8,
+    color: PaintType,
     count: usize,
-    /// Пары «с какого времени» и «кто»: 0 жив, 1 ранен, 2 мёртв.
-    vitals: &'a [(i64, u8)],
+    /// Пары «с какого времени» и номер состояния из `looks`.
+    vitals: &'a [(i64, u16)],
+    looks: &'a [VitalsSnapshot],
 }
 
 impl Day {
@@ -46,30 +51,19 @@ impl Day {
         Self { from, players: BTreeMap::new() }
     }
 
+    pub(super) fn add_player(&mut self, player: u32, track: Track) {
+        self.players.insert(player, track);
+    }
+
     pub(super) fn add_point(&mut self, player: u32, point: Point) {
-        self.players.entry(player).or_default().points.push(point);
-    }
-
-    pub(super) fn name(&mut self, player: u32, callsign: String, color: u8, vitals: Vec<(i64, u8)>) {
-        let track = self.players.entry(player).or_default();
-        track.callsign = callsign;
-        track.color = color;
-        track.vitals = vitals;
+        if let Some(track) = self.players.get_mut(&player) {
+            track.points.push(point);
+        }
     }
 
     #[cfg(test)]
-    pub(super) fn color(&self, player: u32) -> u8 {
-        self.players[&player].color
-    }
-
-    #[cfg(test)]
-    pub(super) fn points(&self, player: u32) -> &[Point] {
-        self.players.get(&player).map_or(&[], |track| &track.points)
-    }
-
-    #[cfg(test)]
-    pub(super) fn vitals(&self, player: u32) -> &[(i64, u8)] {
-        self.players.get(&player).map_or(&[], |track| &track.vitals)
+    pub(super) fn track(&self, player: u32) -> &Track {
+        &self.players[&player]
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -84,6 +78,7 @@ impl Day {
                 color: track.color,
                 count: track.points.len(),
                 vitals: &track.vitals,
+                looks: &track.looks,
             })
             .collect();
         let mut header = serde_json::to_vec(&Header { from: self.from, count, players }).expect("числа и строки");

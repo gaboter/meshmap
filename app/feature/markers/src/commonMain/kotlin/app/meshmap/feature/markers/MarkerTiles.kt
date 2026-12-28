@@ -14,12 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import app.meshmap.design.CheckBox
-import app.meshmap.design.Label
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Radius
 import app.meshmap.design.Space
+import app.meshmap.design.TileLabel
 import app.meshmap.design.raised
 
 /** Плитки рядами. Их немного, поэтому прокручивает их весь экран целиком. */
@@ -44,7 +43,7 @@ internal fun MarkerTile(title: String, modifier: Modifier, bright: Boolean = fal
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         icon()
-        Label(title, style = MeshmapTheme.type.caption, maxLines = 2, align = TextAlign.Center)
+        TileLabel(title, MeshmapTheme.type.caption)
     }
 }
 

@@ -9,6 +9,9 @@ use meshmap_crypto::Code;
 use meshmap_engine::{Action, Engine, Event, Fix, GameSnapshot, Now, PlayerSnapshot, Role};
 use meshmap_proto::ServerCard;
 
+pub const ALIVE: u16 = 0;
+pub const WOUNDED: u16 = 1;
+pub const DEAD: u16 = 2;
 pub const START_MS: u64 = 1_766_600_000_000;
 /// 512 байт за 50 мс: около 10 КБ/с.
 pub const PACKET_MS: u64 = 50;

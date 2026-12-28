@@ -76,11 +76,11 @@ private fun UpdateRow(state: UpdateState, onCancelDownload: () -> Unit) {
         }
         is UpdateState.Failed ->
             if (state.broken) {
-                Status("Файл не прошёл проверку", Glyph.Close, "Он удалён, приложение осталось прежним")
+                Status("Файл не прошёл проверку", Glyph.Close, "Он удалён, приложение не изменилось")
             } else {
                 Status("Не удалось скачать", Glyph.NoInternet, "Проверьте интернет и свободное место")
             }
-        UpdateState.NotAllowed -> Status("Установка не разрешена", Glyph.Close, "Разрешите meshmap устанавливать приложения")
+        UpdateState.NotAllowed -> Status("Установка не разрешена", Glyph.Close, "Разрешите её в настройках телефона")
         UpdateState.Idle, is UpdateState.Ready -> Unit
     }
 }

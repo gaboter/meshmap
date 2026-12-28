@@ -8,4 +8,4 @@ import kotlinx.coroutines.flow.map
 
 /** Цвет выбирают в настройках, а отряду о нём рассказывает ядро. Тот же самый цвет оно второй раз не рассылает. */
 suspend fun shareMyColor(preferences: UserPreferences, session: GameSession) =
-    preferences.settings.map { it.color }.distinctUntilChanged().collect { session.request(Event.SetColor(it.ordinal)) }
+    preferences.settings.map { it.color }.distinctUntilChanged().collect { session.request(Event.SetColor(it)) }

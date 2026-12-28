@@ -2,6 +2,7 @@ package app.meshmap.geo
 
 import app.meshmap.engine.Place
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -14,6 +15,9 @@ public fun Place.bearingTo(other: Place): Double {
     val north = Mercator.y(lat) - Mercator.y(other.lat)
     return if (east == 0.0 && north == 0.0) 0.0 else (atan2(east, north) * 180 / PI).mod(360.0)
 }
+
+/** На сколько градусов отличаются два направления, от 0 до 180. */
+public fun turnBetween(from: Double, to: Double): Double = abs((to - from + 180).mod(360.0) - 180)
 
 /** Место в [meters] метрах отсюда по направлению [bearing]. Для расстояний до нескольких километров. */
 public fun Place.shifted(bearing: Double, meters: Double): Place {

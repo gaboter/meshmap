@@ -23,7 +23,7 @@ import app.meshmap.engine.Event
 import app.meshmap.engine.Place
 import app.meshmap.engine.Refusal
 import app.meshmap.engine.Snapshot
-import app.meshmap.engine.TrackPoint
+import app.meshmap.engine.Track
 import app.meshmap.files.PickedFile
 import app.meshmap.geo.Bounds
 import app.meshmap.geo.Coverage
@@ -64,10 +64,10 @@ class MapsViewModelTest {
     private val map = MyMap("a", "a.kmz", addedAt = 0, shown = false, drawing, thumbnail = null)
 
     @Test
-    fun opened_map_is_switched_on_and_the_game_goes_to_it_even_if_i_am_inside() {
+    fun showing_on_the_map_only_moves_the_camera_even_if_i_am_inside() {
         assertEquals(Follow.Place, gameCamera.follow)
-        model.open(map)
-        assertEquals(listOf("show a true"), myMaps.asked)
+        model.showOnMap(map)
+        assertEquals(emptyList(), myMaps.asked)
         assertEquals(Follow.Off, gameCamera.follow)
     }
 
@@ -217,15 +217,16 @@ private object QuietSession : GameSession {
     override val snapshot = MutableStateFlow<Snapshot?>(null)
     override val radio = MutableStateFlow(RadioStatus.Ready)
     override val gps = MutableStateFlow<GpsStatus>(GpsStatus.Off)
-    override val self = MutableStateFlow<SelfPlace?>(SelfPlace(Place(0.0, 0.0), 5.0, heading = null, course = null, live = true))
+    override val self = MutableStateFlow<SelfPlace?>(SelfPlace(Place(0.0, 0.0), 5.0, course = null, live = true))
+    override val heading = MutableStateFlow<Double?>(null)
     override val server = MutableStateFlow<ServerStatus?>(null)
     override suspend fun request(command: Event.Command): Refusal? = null
-    override suspend fun track(id: Long): List<TrackPoint> = emptyList()
+    override suspend fun track(id: Long): Track = Track(emptyList(), emptyList())
     override suspend fun picture(id: String): ByteArray? = null
     override suspend fun readCode(code: String): CodeContent? = null
     override suspend fun connectServer(link: String): ServerRefusal? = null
     override fun retryServer() = Unit
     override fun turnOff() = Unit
-    override fun setMapVisible(visible: Boolean) = Unit
+    override fun setCompassEnabled(enabled: Boolean) = Unit
     override fun refreshDevices() = Unit
 }

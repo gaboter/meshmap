@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothAdapter
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
@@ -85,6 +86,14 @@ class SystemControls(private val activity: ComponentActivity, private val onChan
         }
         val missing = wanted.distinct().filterNot(::isGranted)
         if (missing.isNotEmpty()) askOnStart.launch(missing.toTypedArray()) else askForBackgroundOnce()
+    }
+
+    override fun holdScreen(landscape: Boolean?) {
+        activity.requestedOrientation = when (landscape) {
+            true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            false -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     /** На Xiaomi этот же запрос открывает окно MIUI «Контроль активности». Там нужно «Нет ограничений». */

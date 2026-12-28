@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="session_channel">Связь с отрядом</string>
-    <string name="session_alive">Я жив</string>
-    <string name="session_wounded">Я ранен</string>
-    <string name="session_dead">Я мёртв</string>
-    <string name="session_quit">Выйти</string>
+    <string name="session_quit">Закрыть</string>
 </resources>

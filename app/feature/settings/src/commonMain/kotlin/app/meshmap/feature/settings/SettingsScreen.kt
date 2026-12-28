@@ -37,7 +37,7 @@ import app.meshmap.design.isLandscape
 import app.meshmap.engine.Recording
 
 /** Разделы настроек. */
-public enum class Section { Maps, Tracks, Markers, Squad, Server, Interface }
+public enum class Section { Maps, Tracks, Markers, Squad, Interface }
 
 /** Разделы крупнее обычных строк, а рядом с открытым разделом ниже: так их видно больше. */
 private val ROW = 84.dp
@@ -48,10 +48,8 @@ private val LOW_ROW = 64.dp
 public data class SectionNotes(
     val map: String?,
     val recording: Recording,
-    /** `null` в режиме «Только карта»: ни отряда, ни сервера там нет. */
+    /** `null` в режиме «Только карта». */
     val squad: String?,
-    /** Имя подключённого сервера. */
-    val server: String?,
 ) {
     internal val solo: Boolean get() = squad == null
 }
@@ -108,15 +106,11 @@ private fun HelpButton(onClick: () -> Unit) = IconButton(Glyph.Help, "Справ
 @Composable
 private fun Sections(notes: SectionNotes, selected: Section?, onOpen: (Section) -> Unit, onLeaveSolo: () -> Unit) {
     val rowHeight = if (isLandscape()) LOW_ROW else ROW
-    val solo = notes.solo
     Section.entries.forEach { section ->
-        when {
-            solo && section == Section.Squad -> ListRow(
-                "На первый экран", minHeight = rowHeight, onClick = onLeaveSolo,
-                leading = { Icon(Glyph.Home) },
-            )
-            solo && section == Section.Server -> Unit
-            else -> SectionRow(section, notes, rowHeight, section == selected) { onOpen(section) }
+        if (notes.solo && section == Section.Squad) {
+            ListRow("Войти в отряд", minHeight = rowHeight, onClick = onLeaveSolo, leading = { Icon(Glyph.Home) })
+        } else {
+            SectionRow(section, notes, rowHeight, section == selected) { onOpen(section) }
         }
     }
 }
@@ -124,10 +118,10 @@ private fun Sections(notes: SectionNotes, selected: Section?, onOpen: (Section) 
 @Composable
 private fun TurnOff(solo: Boolean, onTurnOff: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
-    WideButton("Выйти из приложения", { asking = true }, glyph = Glyph.Power, color = MeshmapTheme.colors.enemy)
+    WideButton("Закрыть приложение", { asking = true }, glyph = Glyph.Power, color = MeshmapTheme.colors.enemy)
     if (asking) {
-        val text = if (solo) "Чтобы вернуться, откройте его снова." else "Вы пропадёте с карты отряда, пока не откроете его снова. Из отряда вы не выйдете."
-        Dialog("Выйти из приложения?", text, "Выйти", onTurnOff, { asking = false }, danger = true)
+        val text = if (solo) "Чтобы вернуться, откройте его снова." else "Свои не увидят вас на карте, пока приложение закрыто. Из отряда вы не выйдете."
+        Dialog("Закрыть приложение?", text, "Закрыть", onTurnOff, { asking = false }, danger = true)
     }
 }
 
@@ -148,9 +142,8 @@ private fun SectionRow(section: Section, notes: SectionNotes, height: Dp, select
         modifier = Modifier.bringIntoViewRequester(place),
         note = when (section) {
             Section.Maps -> notes.map
-            Section.Tracks -> if (failed) "Не пишется: нет места" else "Запись идёт".takeIf { notes.recording.on }
+            Section.Tracks -> if (failed) "Трек не пишется: нет места" else "Трек пишется".takeIf { notes.recording.on }
             Section.Squad -> notes.squad
-            Section.Server -> notes.server ?: "Не подключён"
             Section.Markers, Section.Interface -> null
         },
         noteColor = if (failed) colors.enemy else colors.textSecondary,
@@ -167,7 +160,6 @@ private val Section.glyph: Glyph
         Section.Tracks -> Glyph.Trail
         Section.Markers -> Glyph.Marker
         Section.Squad -> Glyph.People
-        Section.Server -> Glyph.Server
         Section.Interface -> Glyph.Letters
     }
 
@@ -177,6 +169,5 @@ private val Section.title: String
         Section.Tracks -> "Треки"
         Section.Markers -> "Метки"
         Section.Squad -> "Отряд"
-        Section.Server -> "Сервер"
         Section.Interface -> "Интерфейс"
     }

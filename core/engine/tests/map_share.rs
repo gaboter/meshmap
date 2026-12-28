@@ -5,9 +5,9 @@ mod support;
 use std::fs;
 use std::path::PathBuf;
 
-use meshmap_engine::{Event, MapPlace, OfferSnapshot, OfferState, Refusal, VitalsType};
+use meshmap_engine::{Event, MapPlace, OfferSnapshot, OfferState, Refusal};
 
-use support::{Net, PACKET_MS};
+use support::{Net, ALIVE, PACKET_MS, WOUNDED};
 
 /// Папка одного теста. Удаляется вместе с ним.
 struct Folder(PathBuf);
@@ -269,12 +269,12 @@ fn news_overtakes_the_map_on_a_slow_radio() {
         net.longest_queue = 0;
 
         let (started, mut slowest) = (net.clock_ms, 0);
-        let mut vitals = [VitalsType::Wounded, VitalsType::Alive].into_iter().cycle();
+        let mut vitals = [WOUNDED, ALIVE].into_iter().cycle();
         while net.only_offer(last).state != OfferState::Done {
             let news = vitals.next().unwrap();
             net.send(0, Event::SetVitals { vitals: news });
             let sent = net.clock_ms;
-            while net.seen_by(last, 0).vitals != news {
+            while net.seen_by(last, 0).vitals.id != news {
                 net.crawl();
             }
             slowest = slowest.max(net.clock_ms - sent);

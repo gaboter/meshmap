@@ -355,7 +355,7 @@ impl Session {
             .filter(|cell| !in_flight.contains(cell))
             .filter(|(key, _)| Some(key.author) != self.peer && self.may_discuss(key))
             .filter_map(|(key, _)| {
-                let priority = priority(world, &key, self.is_wide());
+                let priority = priority(world, &key, self.peer, self.is_wide());
                 let waited = self.sent_at.get(&key).map_or(Millis::MAX, |sent| now.saturating_sub(*sent));
                 (waited >= priority.spacing).then_some((priority, std::cmp::Reverse(waited), key))
             })

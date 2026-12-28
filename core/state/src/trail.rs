@@ -1,20 +1,20 @@
 use std::collections::VecDeque;
 
-use meshmap_proto::{GeoPoint, Stamp, Vitals};
+use meshmap_proto::{GeoPoint, Stamp, VitalsId};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct TrailPoint {
     point: GeoPoint,
     stamp: Stamp,
     /// Каким человек дошёл до этой точки.
-    vitals: Vitals,
+    vitals: VitalsId,
 }
 
 /// Кусок следа, пройденный без разрывов связи в одном состоянии. Точка бывает одна только
 /// в последнем куске: линия от неё к самому человеку ещё впереди.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrailPiece {
-    pub vitals: Vitals,
+    pub vitals: VitalsId,
     pub points: Vec<GeoPoint>,
 }
 
@@ -23,12 +23,12 @@ pub struct TrailPiece {
 pub struct Trail {
     points: VecDeque<TrailPoint>,
     /// Нынешнее состояние и когда оно началось.
-    status: (Vitals, Stamp),
+    status: (VitalsId, Stamp),
 }
 
 impl Default for Trail {
     fn default() -> Self {
-        Self { points: VecDeque::new(), status: (Vitals::Alive, Stamp::default()) }
+        Self { points: VecDeque::new(), status: (VitalsId::ALIVE, Stamp::default()) }
     }
 }
 
@@ -88,7 +88,7 @@ impl Trail {
 
     /// Состояние сменилось. Пройденное раньше остаётся прежним. Место могло прийти раньше новости
     /// о состоянии, поэтому точки, пройденные уже после смены, меняются.
-    pub fn status_changed(&mut self, vitals: Vitals, since: Stamp) {
+    pub fn status_changed(&mut self, vitals: VitalsId, since: Stamp) {
         if self.status != (vitals, since) {
             self.status = (vitals, since);
             self.points.iter_mut().rev().take_while(|point| point.stamp > since).for_each(|point| point.vitals = vitals);
@@ -121,7 +121,7 @@ mod tests {
 
     const HOME: GeoPoint = GeoPoint { lat: 60.0, lon: 30.0 };
 
-    fn shape(trail: &Trail) -> Vec<(Vitals, usize)> {
+    fn shape(trail: &Trail) -> Vec<(VitalsId, usize)> {
         trail.pieces().iter().map(|piece| (piece.vitals, piece.points.len())).collect()
     }
 
@@ -133,7 +133,7 @@ mod tests {
     fn trail_breaks_where_connection_was_lost() {
         let mut trail = Trail::default();
         walk(&mut trail, &[0, 30, 60, 600, 630]);
-        assert_eq!(shape(&trail), [(Vitals::Alive, 3), (Vitals::Alive, 2)]);
+        assert_eq!(shape(&trail), [(VitalsId::ALIVE, 3), (VitalsId::ALIVE, 2)]);
     }
 
     #[test]
@@ -145,7 +145,7 @@ mod tests {
             assert!(trail.walk(point, Stamp::from_secs(2 * secs as u32), 2.0));
             assert_eq!(trail.pieces().last().unwrap().points.last(), Some(&point));
         }
-        assert_eq!(shape(&trail), [(Vitals::Alive, 3)]);
+        assert_eq!(shape(&trail), [(VitalsId::ALIVE, 3)]);
     }
 
     #[test]
@@ -155,26 +155,26 @@ mod tests {
             assert_eq!(trail.walk(HOME.shifted(90.0, (secs % 2) as f64), Stamp::from_secs(secs), 5.0), secs == 0);
         }
         assert!(trail.walk(HOME.shifted(0.0, 10.0), Stamp::from_secs(200), 5.0));
-        assert_eq!(shape(&trail), [(Vitals::Alive, 2)]);
+        assert_eq!(shape(&trail), [(VitalsId::ALIVE, 2)]);
     }
 
     #[test]
     fn new_status_colours_only_the_steps_after_it() {
         let mut trail = Trail::default();
         walk(&mut trail, &[0, 10, 20]);
-        trail.status_changed(Vitals::Wounded, Stamp::from_secs(20));
-        assert_eq!(shape(&trail), [(Vitals::Alive, 3)]);
+        trail.status_changed(VitalsId::WOUNDED, Stamp::from_secs(20));
+        assert_eq!(shape(&trail), [(VitalsId::ALIVE, 3)]);
         walk(&mut trail, &[30, 40]);
-        trail.status_changed(Vitals::Alive, Stamp::from_secs(45));
+        trail.status_changed(VitalsId::ALIVE, Stamp::from_secs(45));
         walk(&mut trail, &[50]);
-        assert_eq!(shape(&trail), [(Vitals::Alive, 3), (Vitals::Wounded, 3), (Vitals::Alive, 2)]);
+        assert_eq!(shape(&trail), [(VitalsId::ALIVE, 3), (VitalsId::WOUNDED, 3), (VitalsId::ALIVE, 2)]);
     }
 
     #[test]
     fn late_news_about_status_repaints_steps_made_after_it() {
         let mut trail = Trail::default();
         walk(&mut trail, &[0, 10, 20, 30]);
-        trail.status_changed(Vitals::Dead, Stamp::from_secs(15));
-        assert_eq!(shape(&trail), [(Vitals::Alive, 2), (Vitals::Dead, 3)]);
+        trail.status_changed(VitalsId::DEAD, Stamp::from_secs(15));
+        assert_eq!(shape(&trail), [(VitalsId::ALIVE, 2), (VitalsId::DEAD, 3)]);
     }
 }

@@ -93,4 +93,4 @@ public fun ColumnScope.ScrollColumn(modifier: Modifier = Modifier, content: @Com
 
 @Composable
 private fun windowModifier() = Modifier.fillMaxSize().background(MeshmapTheme.colors.window).safeDrawingPadding().imePadding()
-    .padding(horizontal = if (isLandscape()) Space.m else Space.l, vertical = Space.m)
+    .padding(Space.m)

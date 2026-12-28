@@ -8,7 +8,7 @@ use std::time::Duration;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use meshmap_crypto::Code;
-use meshmap_engine::{Event, VitalsType};
+use meshmap_engine::Event;
 use meshmap_server::seal::Seal;
 use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
@@ -24,14 +24,14 @@ async fn two_phones_see_each_other_through_the_server() {
     let server = Server::with_squad().await;
     let (mut raven, mut doc) = (server.phone("Ворон").await, server.phone("Док").await);
     raven.walk(61.52, 30.20, Some(90.0));
-    raven.event(Event::SetVitals { vitals: VitalsType::Wounded });
+    raven.event(Event::SetVitals { vitals: 1 });
     raven.talk(MOMENT).await;
     doc.talk(WHILE).await;
 
     let seen = doc.game().players.into_iter().find(|player| player.callsign.as_deref() == Some("Ворон")).expect("Док видит Ворона");
     let place = seen.place.unwrap();
     assert!((place.lat - 61.52).abs() < 1e-4 && (place.lon - 30.20).abs() < 1e-4);
-    assert_eq!(seen.vitals, VitalsType::Wounded);
+    assert_eq!(seen.vitals.id, 1);
 
     // Сервер сказал, кто подключён, и отозвался на проверку связи.
     let (raven_id, doc_id) = (raven.game().me, doc.game().me);
@@ -84,7 +84,8 @@ async fn phone_hands_its_squad_over() {
     let ours = squad("Северный");
     assert_eq!(send(Seal::new(&[0; 32]).close(ours.as_bytes())).await, StatusCode::FORBIDDEN);
     assert_eq!(send(key.close(b"hello")).await, StatusCode::BAD_REQUEST);
-    assert_eq!(send(vec![0; 100_000]).await, StatusCode::PAYLOAD_TOO_LARGE);
+    // Чуть больше предела: на огромном теле сервер прервёт связь раньше, чем отправитель прочитает ответ.
+    assert_eq!(send(vec![0; 5_000]).await, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(!server.app.is_running());
 
     assert_eq!(send(key.close(ours.as_bytes())).await, StatusCode::NO_CONTENT);
@@ -238,6 +239,7 @@ async fn stopped_server_lets_phones_go_and_takes_them_back() {
 
     server.app.start_server().await.unwrap();
     assert_eq!(server.link(), link, "адрес прежний, ссылка тоже");
+    assert!(!server.app.link_changed());
     assert!(phone.connect().await);
     phone.talk(MOMENT).await;
     assert!(server.app.phones.players().contains(&phone.game().me));
@@ -264,4 +266,12 @@ async fn game_goes_on_after_the_computer_was_switched_off() {
     assert!(second.app.is_running());
     assert_eq!(second.app.game().unwrap().name, "Полигон");
     assert_eq!(second.app.history.days(game, 0).unwrap().len(), 1);
+
+    // Порт теперь другой, и телефоны, которых не было рядом, по прежней ссылке не придут.
+    assert!(second.app.link_changed());
+    second.app.link_seen();
+    assert!(!second.app.link_changed());
+    second.app.stop_server().await;
+    second.app.start_server().await.unwrap();
+    assert!(!second.app.link_changed(), "новую ссылку уже скопировали");
 }

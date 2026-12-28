@@ -3,6 +3,7 @@ package app.meshmap.geo
 import app.meshmap.engine.Place
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -25,6 +26,17 @@ class GeometryTest {
             assertEquals(200.0, back.x, 0.01)
             assertEquals(1500.0, back.y, 0.01)
         }
+    }
+
+    /** Иначе карта ехала бы за каждым дрожанием места и рисовалась без остановки. */
+    @Test
+    fun map_does_not_follow_a_trembling_place() {
+        val near = view.toPlace(ScreenPoint(540.0 + 9, 1080.0))
+        val far = view.toPlace(ScreenPoint(540.0 + 15, 1080.0))
+        assertTrue(view.isAt(near, view.zoom, bearing = 359.8))
+        assertFalse(view.isAt(far, view.zoom, view.bearing), "ушёл дальше")
+        assertFalse(view.isAt(near, view.zoom, bearing = 1.0), "повернулся")
+        assertFalse(view.isAt(near, view.zoom + 1, view.bearing), "другой масштаб")
     }
 
     @Test

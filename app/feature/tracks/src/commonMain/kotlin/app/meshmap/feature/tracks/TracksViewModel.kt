@@ -6,7 +6,7 @@ import app.meshmap.atlas.LayerChoice
 import app.meshmap.atlas.MyMaps
 import app.meshmap.engine.Event
 import app.meshmap.engine.Snapshot
-import app.meshmap.engine.TrackPoint
+import app.meshmap.engine.Track
 import app.meshmap.geo.Coverage
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.session.GameSession
@@ -26,7 +26,7 @@ public class TracksViewModel(
     /** Слои просмотра. Настройки игры отсюда только читаются. */
     public val layerChoice: LayerChoice = LayerChoice(preferences.settings.map { it.background }, myMaps.maps, viewModelScope)
 
-    public suspend fun points(id: Long): List<TrackPoint> = session.track(id)
+    public suspend fun read(id: Long): Track = session.track(id)
 
     /** Запись, которой не хватило места, для ядра всё ещё включена. Чтобы начать заново, её сначала выключаем. */
     public fun record(on: Boolean) {

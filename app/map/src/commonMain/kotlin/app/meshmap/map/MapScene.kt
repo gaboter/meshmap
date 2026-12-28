@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import app.meshmap.design.Sign
 import app.meshmap.engine.Marker
+import app.meshmap.engine.Paint
 import app.meshmap.engine.Place
 import app.meshmap.engine.Vitals
 import app.meshmap.geo.Drawing
@@ -59,15 +60,15 @@ public data class MapUnit(
     /** Градусы от севера, туда смотрит нос капли. `null`: курс неизвестен, носа нет. */
     val heading: Double?,
     val label: MapLabel? = null,
-    /** Цвет, который выбрал боец. Не задан у меня: тогда это мой цвет из темы. */
-    val color: Color = Color.Unspecified,
+    /** Цвет, который выбрал боец. `null`: мой цвет из темы. */
+    val paint: Paint? = null,
     val vitals: Vitals = Vitals.Alive,
     /** Место могло измениться: капля пустая. */
     val old: Boolean = false,
     val isMe: Boolean = false,
 ) {
-    /** Знак поверх капли. Он всегда стоит ровно, как бы ни повернулись капля и карта. Моё состояние показывает рамка. */
-    internal val sign: Sign? get() = if (isMe) null else Sign.of(vitals)
+    /** Состояние, знак которого лежит поверх капли. Он всегда стоит ровно, как бы ни повернулись капля и карта. Моё показывает рамка. */
+    internal val badge: Vitals? get() = vitals.takeUnless { isMe || it.isAlive }
 }
 
 @Immutable
@@ -88,6 +89,9 @@ public sealed interface MarkerIcon {
     /** [picture] `null`, пока рисунок не пришёл по сети. */
     public data class Own(val name: String, val picture: ImageBitmap?) : MarkerIcon
 }
+
+/** Толщина следа в точках экрана, одна на любом масштабе. */
+internal const val TRAIL_WIDTH = 4f
 
 @Immutable
 public data class MapTrail(val color: Color, val segments: List<List<Place>>)

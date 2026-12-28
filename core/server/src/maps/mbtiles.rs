@@ -10,17 +10,17 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 pub fn describe(path: &Path) -> Result<(TileFile, Option<String>)> {
-    let broken = |_| NotAMap::new("Файл MBTiles испорчен.");
+    let broken = |_| NotAMap::new("Файл MBTiles испорчен");
     let base = open(path).map_err(broken)?;
     let value = |name: &str| {
         base.query_row("SELECT value FROM metadata WHERE name = ?1", [name], |row| row.get::<_, String>(0)).optional().map_err(broken)
     };
     if !matches!(value("format")?.as_deref(), None | Some("png" | "jpg" | "jpeg" | "webp")) {
-        return Err(NotAMap::new("В этом MBTiles векторная карта, а нужна карта из картинок."));
+        return Err(NotAMap::new("В этом MBTiles векторная карта, а нужна карта из картинок"));
     }
     let (min_zoom, max_zoom) = base
         .query_row("SELECT MIN(zoom_level), MAX(zoom_level) FROM tiles", [], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(|_| NotAMap::new("В файле MBTiles нет плиток."))?;
+        .map_err(|_| NotAMap::new("В файле MBTiles нет плиток"))?;
     let bounds = value("bounds")?.and_then(|text| {
         let sides: Vec<f64> = text.split(',').filter_map(|side| side.trim().parse().ok()).collect();
         let [west, south, east, north] = sides[..] else { return None };

@@ -5,7 +5,7 @@ import app.meshmap.engine.Event
 import app.meshmap.engine.Place
 import app.meshmap.engine.Refusal
 import app.meshmap.engine.Snapshot
-import app.meshmap.engine.TrackPoint
+import app.meshmap.engine.Track
 import app.meshmap.server.ServerStatus
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,14 +17,19 @@ public interface GameSession {
     public val gps: StateFlow<GpsStatus>
     public val self: StateFlow<SelfPlace?>
 
+    /**
+     * Куда смотрит телефон, градусы от севера. `null`, пока неизвестно.
+     * Меняется десятки раз в секунду, поэтому в [self] его нет: иначе с ним пересобирался бы весь экран.
+     */
+    public val heading: StateFlow<Double?>
+
     /** `null`: у отряда нет сервера. */
     public val server: StateFlow<ServerStatus?>
 
     /** Возвращает причину отказа или `null`, если всё получилось. */
     public suspend fun request(command: Event.Command): Refusal?
 
-    /** Точки одного трека по порядку. */
-    public suspend fun track(id: Long): List<TrackPoint>
+    public suspend fun track(id: Long): Track
 
     /** Рисунок чужой метки или `null`, если он ещё не пришёл. */
     public suspend fun picture(id: String): ByteArray?
@@ -44,8 +49,8 @@ public interface GameSession {
     /** Закрывает приложение вместе с Bluetooth, GPS и сервером. Отряд откроется снова при следующем запуске. */
     public fun turnOff()
 
-    /** Карта на экране: нужен компас. */
-    public fun setMapVisible(visible: Boolean)
+    /** Компас нужен, только пока карта поворачивается за взглядом. */
+    public fun setCompassEnabled(enabled: Boolean)
 
     /** Игрок вернулся в приложение и мог что-то включить или разрешить. */
     public fun refreshDevices()
@@ -67,8 +72,6 @@ public enum class ServerRefusal {
 public data class SelfPlace(
     val place: Place,
     val accuracy: Double,
-    /** Куда смотрит телефон, градусы от севера. Нужно, чтобы повернуть карту. `null`, пока неизвестно. */
-    val heading: Double?,
     /** Куда я иду, градусы от севера. Туда смотрит нос моей капли. `null`, пока я никуда не шёл. */
     val course: Double?,
     /** GPS сейчас работает. Иначе это последнее известное место. */

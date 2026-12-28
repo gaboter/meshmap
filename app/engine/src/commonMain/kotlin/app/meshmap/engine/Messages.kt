@@ -4,13 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-public enum class Vitals {
-    @SerialName("alive") Alive,
-    @SerialName("wounded") Wounded,
-    @SerialName("dead") Dead,
-}
-
-@Serializable
 public enum class MarkerKind {
     @SerialName("infantry") Infantry,
     @SerialName("vehicle") Vehicle,
@@ -80,9 +73,20 @@ public sealed interface Event {
     @Serializable @SerialName("setCallsign")
     public data class SetCallsign(val callsign: String) : Command
 
-    /** Мой цвет: номер в палитре. */
     @Serializable @SerialName("setColor")
-    public data class SetColor(val color: Int) : Command
+    public data class SetColor(val color: Paint) : Command
+
+    /** Изменить кнопку состояния. [id] `null`: добавить новую. */
+    @Serializable @SerialName("putButton")
+    public data class PutButton(val id: Int?, val title: String, val sign: Int, val paint: Paint) : Command
+
+    /** Убрать кнопку. Если я сейчас в этом состоянии, стану «Жив». */
+    @Serializable @SerialName("removeButton")
+    public data class RemoveButton(val id: Int) : Command
+
+    /** Вернуть «Жив», «Ранен» или «Мёртв» такими, какими они были. */
+    @Serializable @SerialName("restoreButton")
+    public data class RestoreButton(val id: Int) : Command
 
     @Serializable @SerialName("createSquad")
     public data class CreateSquad(val name: String, val durationSecs: Long) : Command
@@ -103,7 +107,7 @@ public sealed interface Event {
     public data object LeaveGame : Command
 
     @Serializable @SerialName("setVitals")
-    public data class SetVitals(val vitals: Vitals) : Command
+    public data class SetVitals(val vitals: Int) : Command
 
     @Serializable @SerialName("placeMarker")
     public data class PlaceMarker(

@@ -32,10 +32,10 @@ struct Entry {
 }
 
 pub fn describe(path: &Path) -> Result<TileFile> {
-    let header = read_header(&mut File::open(path)?).ok_or_else(|| NotAMap::new("Файл PMTiles испорчен или другой версии."))?;
+    let header = read_header(&mut File::open(path)?).ok_or_else(|| NotAMap::new("Файл PMTiles испорчен или другой версии"))?;
     match header.tile_type {
         2..=4 => Ok(header.tiles),
-        _ => Err(NotAMap::new("В этом PMTiles векторная карта, а нужна карта из картинок.")),
+        _ => Err(NotAMap::new("В этом PMTiles векторная карта, а нужна карта из картинок")),
     }
 }
 

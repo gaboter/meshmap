@@ -30,7 +30,7 @@ fn main() -> rusqlite::Result<()> {
     let all = base.transaction()?;
     let mut count = 0;
     for player in 1..=players {
-        all.execute("INSERT OR REPLACE INTO players (game, player, callsign, color) VALUES (?1, ?2, ?3, ?2 % 256)", params![game, player, format!("Боец {player}")])?;
+        all.execute("INSERT OR REPLACE INTO players (game, player, callsign) VALUES (?1, ?2, ?3)", params![game, player, format!("Боец {player}")])?;
         let (mut lat, mut lon) = (PLACE.0 + (random() - 0.5) * 0.03, PLACE.1 + (random() - 0.5) * 0.06);
         let (mut heading, mut vitals, mut silent_until) = (random() * 360.0, 0, 0);
         let mut at = from + (random() * 60_000.0) as i64;

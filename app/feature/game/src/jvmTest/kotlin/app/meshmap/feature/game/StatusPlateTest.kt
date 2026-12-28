@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
@@ -31,7 +32,7 @@ import kotlinx.coroutines.runBlocking
 class StatusPlateTest {
     private val me = Player(id = 1, callsign = "Ворон", vitals = Vitals.Alive, lastHeard = 0)
     private val game = Game(id = 7, name = "", solo = false, code = "", me = 1, players = listOf(me), markers = emptyList())
-    private var state by mutableStateOf(GameState(game, RadioStatus.Off, GpsStatus.Off))
+    private var state by mutableStateOf(GameState(game, emptyList(), RadioStatus.Off, GpsStatus.Off))
     private var open by mutableStateOf(false)
     private val asked = mutableListOf<String>()
 
@@ -40,6 +41,7 @@ class StatusPlateTest {
         override fun enableBluetooth() { asked += "Bluetooth" }
         override fun enableGps() { asked += "GPS" }
         override fun allowBackground() { asked += "Фон" }
+        override fun holdScreen(landscape: Boolean?) = Unit
         override fun prepare(withBluetooth: Boolean) = Unit
     }
 
@@ -90,7 +92,10 @@ class StatusPlateTest {
             CompositionLocalProvider(LocalDeviceControls provides controls) {
                 MeshmapTheme(UserSettings()) {
                     Box(Modifier.fillMaxSize()) {
-                        StatusPlate(state, MutableStateFlow(null), {}, emptyList(), {}, null, open, { open = !open }, {}, {}, {}, landscape = false)
+                        StatusPlate(
+                            state, MutableStateFlow(null), {}, emptyList(), {}, null, open, { open = !open }, {}, {}, {},
+                            PlateRoom(Rect(0f, 0f, 305f, 700f), up = false, toLeft = false), Density(1f), twoColumns = false, onSize = {},
+                        )
                     }
                 }
             }

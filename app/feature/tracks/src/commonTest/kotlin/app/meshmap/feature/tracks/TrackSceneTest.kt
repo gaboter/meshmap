@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import app.meshmap.atlas.MapLayers
 import app.meshmap.atlas.MyMap
 import app.meshmap.engine.Place
+import app.meshmap.engine.Track
 import app.meshmap.engine.TrackPoint
 import app.meshmap.engine.Vitals
 import app.meshmap.geo.Drawing
@@ -29,7 +30,7 @@ class TrackSceneTest {
 
     @Test
     fun track_lies_over_the_layers() {
-        val playback = Playback(listOf(TrackPoint(0, Place(0.0, 0.0), Vitals.Alive), TrackPoint(10, Place(1.0, 0.0), Vitals.Alive)))
+        val playback = Playback(Track(emptyList(), listOf(TrackPoint(0, Place(0.0, 0.0), Vitals.ALIVE), TrackPoint(10, Place(1.0, 0.0), Vitals.ALIVE))))
         assertEquals(
             MapScene(background = TileSource.Satellite, units = listOf(playback.at(5)), trails = playback.trails(5, color)),
             buildScene(MapLayers(TileSource.Satellite), playback, time = 5, color),

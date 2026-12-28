@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use meshmap_crypto::{random_bytes, Code};
-use meshmap_engine::{Event, MarkerType, VitalsType};
+use meshmap_engine::{Event, MarkerType, PaintType};
 use meshmap_server::seal::{Seal, PART_BYTES};
 use phone::{exchange, pair, Phone};
 use serde_json::Value;
@@ -27,13 +27,18 @@ const NAMES: [&str; 12] = ["Док", "Ворон", "Бор", "Кедр", "Шум
 const PLACE: (f64, f64) = (61.52, 30.20);
 const STEP: Duration = Duration::from_secs(1);
 const METERS_IN_DEGREE: f64 = 111_320.0;
+const ALIVE: u16 = 0;
+const WOUNDED: u16 = 1;
+const DEAD: u16 = 2;
+/// Состояние, которое эти бойцы завели сами.
+const REST: u16 = 3;
 
 struct Walker {
     phone: Phone,
     lat: f64,
     lon: f64,
     heading: f64,
-    vitals: VitalsType,
+    vitals: u16,
     /// Через чей телефон видно серверу. `None`: подключён сам.
     through: Option<usize>,
     habit: Habit,
@@ -68,7 +73,9 @@ async fn main() {
     let link = hand_over_if_needed(link).await;
     let mut squad: Vec<Walker> = (0..count).map(|number| Walker::new(number, place, (number >= direct).then(|| number % direct))).collect();
     for (number, walker) in squad.iter_mut().enumerate() {
-        walker.phone.event(Event::SetColor { color: number as u8 });
+        walker.phone.event(Event::SetColor { color: PaintType::Ready { number: (number % 10) as u8 } });
+        let paint = PaintType::Own { rgb: 0x7A_5C_FF };
+        walker.phone.event(Event::PutButton { id: None, title: "Отдых".into(), sign: 3, paint });
         walker.phone.event(Event::JoinSquad { code: link.clone() });
         if on_show {
             walker.pose(number);
@@ -139,18 +146,19 @@ impl Walker {
         let name = NAMES.get(number).map_or_else(|| format!("Боец {}", number + 1), |name| (*name).to_owned());
         let away = |span: f64| (random() - 0.5) * span / METERS_IN_DEGREE;
         let (lat, lon) = (place.0 + away(1500.0), place.1 + away(3000.0));
-        Self { phone: Phone::new(&name), lat, lon, heading: random() * 360.0, vitals: VitalsType::Alive, through, habit: Habit::Lively }
+        Self { phone: Phone::new(&name), lat, lon, heading: random() * 360.0, vitals: ALIVE, through, habit: Habit::Lively }
     }
 
     /// Показывает один из возможных знаков.
     fn pose(&mut self, number: usize) {
         (self.vitals, self.habit) = match number {
-            1 => (VitalsType::Wounded, Habit::Calm),
-            2 => (VitalsType::Dead, Habit::Calm),
-            3 => (VitalsType::Alive, Habit::Silent { aimless: false }),
-            4 => (VitalsType::Alive, Habit::Aimless),
-            5 => (VitalsType::Alive, Habit::Silent { aimless: true }),
-            _ => (VitalsType::Alive, Habit::Calm),
+            1 => (WOUNDED, Habit::Calm),
+            2 => (DEAD, Habit::Calm),
+            3 => (ALIVE, Habit::Silent { aimless: false }),
+            4 => (ALIVE, Habit::Aimless),
+            5 => (ALIVE, Habit::Silent { aimless: true }),
+            6 => (REST, Habit::Calm),
+            _ => (ALIVE, Habit::Calm),
         };
         self.phone.event(Event::SetVitals { vitals: self.vitals });
         if let Habit::Silent { aimless } = self.habit {
@@ -166,7 +174,7 @@ impl Walker {
             return;
         }
         self.heading = (self.heading + (random() - 0.5) * 30.0).rem_euclid(360.0);
-        let meters = if self.vitals == VitalsType::Dead { 0.0 } else { 1.4 };
+        let meters = if self.vitals == DEAD { 0.0 } else { 1.4 };
         let (sin, cos) = self.heading.to_radians().sin_cos();
         self.lat += meters * cos / METERS_IN_DEGREE;
         self.lon += meters * sin / (METERS_IN_DEGREE * self.lat.to_radians().cos());
@@ -177,9 +185,9 @@ impl Walker {
         // В среднем раз в две минуты что-нибудь случается.
         if random() < 1.0 / 120.0 {
             self.vitals = match self.vitals {
-                VitalsType::Alive => VitalsType::Wounded,
-                VitalsType::Wounded if random() < 0.5 => VitalsType::Dead,
-                _ => VitalsType::Alive,
+                ALIVE => WOUNDED,
+                WOUNDED if random() < 0.5 => DEAD,
+                _ => ALIVE,
             };
             self.phone.event(Event::SetVitals { vitals: self.vitals });
         }

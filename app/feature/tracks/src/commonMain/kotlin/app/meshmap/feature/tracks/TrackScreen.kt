@@ -51,8 +51,8 @@ import app.meshmap.design.formatMoment
 import app.meshmap.design.formatTime
 import app.meshmap.design.isLandscape
 import app.meshmap.design.floating
+import app.meshmap.design.of
 import app.meshmap.engine.TrackCard
-import app.meshmap.engine.TrackPoint
 import app.meshmap.engine.Vitals
 import app.meshmap.map.Follow
 import app.meshmap.map.LayersSheet
@@ -71,8 +71,7 @@ private const val FRAME_MS = 50L
 /** Просмотр записанного пути. */
 @Composable
 public fun TrackScreen(model: TracksViewModel, track: TrackCard, onBack: () -> Unit) {
-    val points by produceState<List<TrackPoint>?>(null, track.id) { value = model.points(track.id) }
-    val playback = remember(points) { points?.takeIf { it.isNotEmpty() }?.let(::Playback) }
+    val playback = produceState<Playback?>(null, track.id) { value = model.read(track.id).takeIf { it.points.isNotEmpty() }?.let(::Playback) }.value
     val layers by model.layerChoice.layers.collectAsStateWithLifecycle()
     val camera = remember { MapCamera(Follow.Off) }
     var time by rememberSaveable { mutableStateOf(track.startedAt) }
@@ -91,7 +90,7 @@ public fun TrackScreen(model: TracksViewModel, track: TrackCard, onBack: () -> U
     }
 
     val colors = MeshmapTheme.colors
-    val scene = remember(playback, time, layers, colors) { buildScene(layers, playback, time, colors::of) }
+    val scene = remember(playback, time, layers, colors) { buildScene(layers, playback, time, colors::pathColor) }
     val timeline = @Composable { modifier: Modifier ->
         if (playback != null) Timeline(playback, time, { time = it }, modifier)
     }
@@ -198,7 +197,7 @@ private fun Times(now: Long, end: Long) {
     }
 }
 
-/** Цвет показывает, когда я был жив, ранен или мёртв. */
+/** Цвет показывает, в каком состоянии я был. */
 @Composable
 private fun TimeBar(playback: Playback, time: Long, onTime: (Long) -> Unit) {
     val colors = MeshmapTheme.colors
@@ -228,7 +227,7 @@ private fun TimeBar(playback: Playback, time: Long, onTime: (Long) -> Unit) {
             // Крайние куски доходят до самых краёв.
             val from = if (index == 0) 0f else x(stretch.from) + gap
             val to = if (index == playback.stretches.lastIndex) size.width else x(stretch.to) - gap
-            if (to > from) drawRoundRect(colors.of(stretch.vitals), Offset(from, top), PixelSize(to - from, bar), CornerRadius(2.dp.toPx()))
+            if (to > from) drawRoundRect(colors.pathColor(stretch.vitals), Offset(from, top), PixelSize(to - from, bar), CornerRadius(2.dp.toPx()))
         }
         val left = x(time.coerceIn(playback.start, playback.end)) - thumb / 2
         val margin = 3.dp.toPx()
@@ -237,8 +236,4 @@ private fun TimeBar(playback: Playback, time: Long, onTime: (Long) -> Unit) {
     }
 }
 
-private fun Palette.of(vitals: Vitals): Color = when (vitals) {
-    Vitals.Alive -> self
-    Vitals.Wounded -> help
-    Vitals.Dead -> dead
-}
+private fun Palette.pathColor(vitals: Vitals): Color = of(vitals, alive = of(self))

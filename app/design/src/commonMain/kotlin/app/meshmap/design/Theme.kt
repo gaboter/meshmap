@@ -24,7 +24,7 @@ public fun MeshmapTheme(settings: UserSettings, content: @Composable () -> Unit)
         ThemeChoice.System -> isSystemInDarkTheme()
     }
     val palette = remember(night, settings.color) {
-        (if (night) NightPalette else DayPalette).copy(self = settings.color.color)
+        (if (night) NightPalette else DayPalette).copy(self = settings.color)
     }
     val density = LocalDensity.current
     val scale = settings.scale / 100f

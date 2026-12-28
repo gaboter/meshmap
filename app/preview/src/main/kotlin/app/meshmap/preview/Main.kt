@@ -27,6 +27,7 @@ import app.meshmap.engine.Place
 import app.meshmap.engine.Recording
 import app.meshmap.engine.Snapshot
 import app.meshmap.engine.Vitals
+import app.meshmap.feature.game.ButtonPlacesScreen
 import app.meshmap.feature.game.DeviceControls
 import app.meshmap.feature.game.GameScreen
 import app.meshmap.feature.game.GameViewModel
@@ -51,6 +52,8 @@ import app.meshmap.geo.TileSource
 import app.meshmap.geo.Viewport
 import app.meshmap.map.Follow
 import app.meshmap.map.MapCamera
+import app.meshmap.preferences.ButtonPlaces
+import app.meshmap.preferences.Spot
 import app.meshmap.preferences.ThemeChoice
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.preferences.UserSettings
@@ -90,7 +93,7 @@ private val nothing = {}
 
 private fun map(
     name: String,
-    session: FakeSession = FakeSession(Snapshot("Ворон", game)),
+    session: FakeSession = FakeSession(snapshot(game)),
     tap: Offset? = null,
     hold: Offset? = null,
     scale: Int = 100,
@@ -98,20 +101,51 @@ private fun map(
     camera: MapCamera = MapCamera(),
     incoming: IncomingMaps = IncomingMaps.None,
     background: Boolean = true,
+    places: ButtonPlaces = ButtonPlaces(),
 ): Shot {
-    val model = GameViewModel(session, UserPreferences(MemoryStore()), FakeKits, FakeMaps(), PartOfMap, camera, incoming)
+    val model = game(session, scale, camera, incoming, places)
     return Shot(name, tap, hold, scale, then, background = background) { GameScreen(model, nothing, nothing, nothing, nothing) }
 }
 
-private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, heading = 40.0, course = 40.0, live = false)
+internal fun game(
+    session: FakeSession,
+    scale: Int = 100,
+    camera: MapCamera = MapCamera(),
+    incoming: IncomingMaps = IncomingMaps.None,
+    places: ButtonPlaces = ButtonPlaces(),
+): GameViewModel {
+    val preferences = UserPreferences(MemoryStore())
+    runBlocking { preferences.save(UserSettings(scale, places = places)) }
+    return GameViewModel(session, preferences, FakeKits, FakeMaps(), PartOfMap, camera, incoming)
+}
+
+/** Как в макетах «Своё расположение кнопок»: главные столбцом, плашка внизу слева. */
+private val ownPlaces = ButtonPlaces(
+    upright = (0..2).associate { "state_$it" to Spot(8f, 284f - 88 * it, fromRight = true, fromBottom = true) } +
+        ("plate" to Spot(8f, 20f, fromRight = false, fromBottom = true)),
+    sideways = (0..2).associate { "state_$it" to Spot(8f, 184f - 88 * it, fromRight = false, fromBottom = true) } +
+        mapOf(
+            "plate" to Spot(96f, 8f, fromRight = false, fromBottom = true),
+            "settings" to Spot(8f, 8f, fromRight = true, fromBottom = false),
+            "follow" to Spot(8f, 8f, fromRight = true, fromBottom = true),
+        ),
+)
+
+/** Экран «Расположение кнопок». [drag]: кнопку тянут, но ещё не отпустили. */
+private fun places(name: String, landscape: Boolean, drag: Pair<Offset, Offset>? = null, scale: Int = 100, places: ButtonPlaces = ButtonPlaces()): Shot {
+    val model = game(session, scale, places = places)
+    return Shot(name, scale = scale, drag = drag) { ButtonPlacesScreen(model, landscape, nothing) }
+}
+
+private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, course = 40.0, live = false)
 
 /** Всё выключено, а место на карте последнее известное. */
-private fun off(game: Game = app.meshmap.preview.game) = FakeSession(Snapshot("Ворон", game), RadioStatus.Off, GpsStatus.Off, self = lost)
+private fun off(game: Game = app.meshmap.preview.game) = FakeSession(snapshot(game), RadioStatus.Off, GpsStatus.Off, self = lost)
 
 private fun Game.me(vitals: Vitals) = copy(players = players.map { if (it.id == me) it.copy(vitals = vitals) else it })
 
-private val session = FakeSession(Snapshot("Ворон", game))
-private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный", server = null)
+private val session = FakeSession(snapshot(game))
+private val notes = SectionNotes("Полигон.kmz", Recording(on = true), "Отряд Северный")
 
 private fun maps(adding: Adding? = null, found: SearchResult = foundPlaces, own: List<MyMap> = FakeMaps().maps.value, session: FakeSession = app.meshmap.preview.session) = MapsViewModel(
     session, UserPreferences(MemoryStore()), FakeMaps(adding, own), FakeOffline, FakeSearch(found), PartOfMap,
@@ -149,7 +183,7 @@ private fun newShots(landscape: Boolean): List<Shot> {
     val track = if (landscape) Offset(650f, 130f) else Offset(160f, 415f)
     val delete = if (landscape) Offset(790f, 50f) else Offset(340f, 140f)
     val layers = if (landscape) Offset(830f, 45f) else Offset(350f, 45f)
-    val recording = Snapshot("Ворон", game.copy(trailsOn = true), recording = Recording(true, false, now - 134 * 60_000L, 5_800.0), tracks = tracks)
+    val recording = snapshot(game.copy(trailsOn = true)).copy(recording = Recording(true, false, now - 134 * 60_000L, 5_800.0), tracks = tracks)
     return listOf(
         section("maps", Section.Maps) { MapsScreen(TileSource.Map, FakeMaps().maps.value, FakeOffline.regions.value, {}, nothing, nothing, nothing) },
         section("my-maps", Section.Maps) { MyMapsScreen(remember { maps() }, nothing, nothing, nothing, nothing) },
@@ -190,7 +224,7 @@ private fun newShots(landscape: Boolean): List<Shot> {
         section("tracks-delete", Section.Tracks, swipe = track, tap = track.copy(x = delete.x)) {
             TracksScreen(remember { tracks(recording) }, {}, nothing)
         },
-        section("tracks-empty", Section.Tracks) { TracksScreen(remember { tracks(Snapshot("Ворон", solo)) }, {}, nothing) },
+        section("tracks-empty", Section.Tracks) { TracksScreen(remember { tracks(snapshot(solo)) }, {}, nothing) },
         section("tracks-failed", Section.Tracks) {
             TracksScreen(remember { tracks(recording.copy(recording = Recording(on = true, failed = true))) }, {}, nothing)
         },
@@ -207,7 +241,7 @@ private fun markerSheets(landscape: Boolean): List<Shot> {
     val long = mine.copy(author = 3, authorCallsign = "Очень длинный позывной", kind = null, title = "Запасная точка сбора у старой водонапорной башни", expiresAt = now + 81 * 60_000L)
     val at = Offset(if (landscape) 437f else 197f, if (landscape) 197f else 426f)
     fun shot(name: String, marker: Marker, scale: Int = 100) = map(
-        name, FakeSession(Snapshot("Ворон", game.copy(markers = listOf(marker)))), at, scale = scale,
+        name, FakeSession(snapshot(game.copy(markers = listOf(marker)))), at, scale = scale,
         camera = MapCamera(Follow.Off, Viewport(marker.place, 15.6, 0.0, 800, 1600, 2.0)),
     )
     return listOf(
@@ -221,33 +255,42 @@ private fun markerSheets(landscape: Boolean): List<Shot> {
 
 private fun shots(landscape: Boolean): List<Shot> {
     val plate = Offset(50f, 60f - 30f)
-    val state = if (landscape) Offset(820f, 90f) else Offset(100f, 800f)
+    val state = if (landscape) Offset(825f, 250f) else Offset(136f, 790f)
     val center = if (landscape) Offset(300f, 200f) else Offset(200f, 330f)
     return listOf(
         map("map"),
         map("map-nearby", tap = plate),
         map("map-download", incoming = Downloading),
         map("map-download-open", tap = plate, incoming = Downloading),
-        map("map-crowd", FakeSession(Snapshot("Ворон", crowd)), plate),
-        map("map-colors", FakeSession(Snapshot("Ворон", palette))),
+        map("map-crowd", FakeSession(snapshot(crowd)), plate),
+        map("map-colors", FakeSession(snapshot(palette))),
         map("map-off", off()),
         map("map-off-open", off(), plate),
         map("map-off-large", off(), plate, scale = 130),
         map("map-off-crowd", off(crowd), plate),
         map("map-off-locked", off(game.copy(lockedOut = true)), plate),
         map("map-off-solo", off(solo), plate),
-        map("map-denied-open", FakeSession(Snapshot("Ворон", game), RadioStatus.Denied, GpsStatus.Denied, self = lost), plate),
-        map("map-gps-off-open", FakeSession(Snapshot("Ворон", game), gps = GpsStatus.Off, self = lost), plate),
+        map("map-denied-open", FakeSession(snapshot(game), RadioStatus.Denied, GpsStatus.Denied, self = lost), plate),
+        map("map-gps-off-open", FakeSession(snapshot(game), gps = GpsStatus.Off, self = lost), plate),
         map("map-background-open", tap = plate, background = false),
-        map("map-background-solo", FakeSession(Snapshot("Ворон", solo)), plate, background = false),
-        map("map-me-wounded", FakeSession(Snapshot("Ворон", game.me(Vitals.Wounded)))),
-        map("map-me-dead", FakeSession(Snapshot("Ворон", game.me(Vitals.Dead))), plate),
-        map("map-me-wounded-lost", FakeSession(Snapshot("Ворон", game.me(Vitals.Wounded)), gps = GpsStatus.Searching(0), self = lost), plate),
-        map("map-me-dead-lost", FakeSession(Snapshot("Ворон", game.me(Vitals.Dead)), gps = GpsStatus.Searching(0), self = lost)),
+        map("map-background-solo", FakeSession(snapshot(solo)), plate, background = false),
+        map("map-me-wounded", FakeSession(snapshot(game.me(Vitals.Wounded)))),
+        map("map-me-dead", FakeSession(snapshot(game.me(Vitals.Dead))), plate),
+        map("map-me-wounded-lost", FakeSession(snapshot(game.me(Vitals.Wounded)), gps = GpsStatus.Searching(0), self = lost), plate),
+        map("map-me-dead-lost", FakeSession(snapshot(game.me(Vitals.Dead)), gps = GpsStatus.Searching(0), self = lost)),
         map("map-wounded", tap = plate, then = Offset(100f, 305f)),
         map("map-dead", tap = plate, then = Offset(100f, 130f)),
-        map("map-solo", FakeSession(Snapshot("Ворон", solo)), plate),
-        map("map-vitals", tap = state),
+        map("map-solo", FakeSession(snapshot(solo)), plate),
+        map("map-resting", tap = state),
+        map("map-many", FakeSession(snapshot(game.me(rest), manyButtons))),
+        map("map-no-buttons", FakeSession(snapshot(game, emptyList()))),
+        map("map-places", places = ownPlaces),
+        map("map-places-large", scale = 130, places = ownPlaces),
+        map("map-places-open", tap = if (landscape) Offset(120f, 365f) else Offset(40f, 810f), places = ownPlaces),
+        places("places", landscape),
+        places("places-drag", landscape, drag = if (landscape) Offset(825f, 130f) to Offset(45f, 220f) else Offset(224f, 790f) to Offset(340f, 700f)),
+        places("places-own", landscape, places = ownPlaces),
+        places("places-large", landscape, scale = 130),
         map("map-wheel", hold = center),
         map("map-wheel-edge", hold = Offset(20f, 120f)),
         map("map-large", tap = plate, scale = 130),
@@ -257,16 +300,29 @@ private fun shots(landscape: Boolean): List<Shot> {
 }
 
 /** Рисует экраны в `build/screens`. Светлая тема с окончанием `-day`. Можно назвать нужные: `gradlew :preview:run --args="map entry"`. */
+/**
+ * Без слов рисует всё. Слова сужают: названия экранов, `upright` или `wide`, `dark` или `light`,
+ * а `small` берёт размер макетов вместо размера Poco: нажатия в таких снимках могут не попасть.
+ */
 fun main(args: Array<String>) = runBlocking(Dispatchers.Main) {
     val folder = File("build/screens").apply { mkdirs() }
-    for ((suffix, width, height) in listOf(Triple("", 393, 851), Triple("-wide", 873, 393))) {
-        for ((theme, ending) in listOf(ThemeChoice.Dark to "", ThemeChoice.Light to "-day")) {
-            shots(landscape = width > height)
-                .filter { args.isEmpty() || it.name in args }
-                .forEach { File(folder, "${it.name}$suffix$ending.png").writeBytes(render(it, theme, width, height)) }
-        }
+    val words = args.toMutableSet()
+    val small = words.remove("small")
+    val (long, short) = if (small) 800 to 360 else 873 to 393
+    val upright = View("upright", if (small) "-small" else "", short, if (small) long else 851, landscape = false)
+    val wide = View("wide", if (small) "-small-wide" else "-wide", long, short, landscape = true)
+    val views = listOf(upright, wide).filter { words.remove(it.word) }.ifEmpty { listOf(upright, wide) }
+    val themes = listOf("dark" to ThemeChoice.Dark, "light" to ThemeChoice.Light).let { all ->
+        all.filter { words.remove(it.first) }.ifEmpty { all }.map { it.second }
+    }
+    for (view in views) for (theme in themes) {
+        val ending = view.suffix + if (theme == ThemeChoice.Light) "-day" else ""
+        shots(view.landscape).filter { words.isEmpty() || it.name in words }
+            .forEach { File(folder, "${it.name}$ending.png").writeBytes(render(it, theme, view.width, view.height)) }
     }
 }
+
+private class View(val word: String, val suffix: String, val width: Int, val height: Int, val landscape: Boolean)
 
 private suspend fun render(shot: Shot, theme: ThemeChoice, width: Int, height: Int): ByteArray {
     val scene = ImageComposeScene((width * DENSITY).toInt(), (height * DENSITY).toInt(), Density(DENSITY)) {
@@ -323,7 +379,7 @@ private suspend fun render(shot: Shot, theme: ThemeChoice, width: Int, height: I
     }
 }
 
-private object AlwaysResumed : LifecycleOwner {
+internal object AlwaysResumed : LifecycleOwner {
     override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
 }
 
@@ -337,9 +393,10 @@ private object Downloading : IncomingMaps by IncomingMaps.None {
     )
 }
 
-private class NoDevices(override val worksInBackground: Boolean) : DeviceControls {
+internal class NoDevices(override val worksInBackground: Boolean) : DeviceControls {
     override fun enableBluetooth() = Unit
     override fun enableGps() = Unit
     override fun allowBackground() = Unit
+    override fun holdScreen(landscape: Boolean?) = Unit
     override fun prepare(withBluetooth: Boolean) = Unit
 }

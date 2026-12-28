@@ -305,7 +305,7 @@ impl Maps {
 fn view(card: &Card) -> MapView {
     MapView {
         id: card.id.clone(),
-        name: card.name.clone(),
+        name: file_name(card),
         added_at: card.added_at,
         bytes: card.bytes,
         points: card.drawing.count_points(),
@@ -334,10 +334,10 @@ fn build(folder: &Path, draft: &Path, name: &str, spot: Option<Spot>, id: &str) 
         Kind::Kml => unpack(folder, kml::read(&fs::read_to_string(&source)?)?.drawing, |_| Ok(None))?,
         Kind::Picture => {
             if fs::metadata(&source)?.len() > MAX_PICTURE {
-                return Err(NotAMap::new("Картинка больше 200 МБ."));
+                return Err(NotAMap::new("Картинка больше 200 МБ"));
             }
             let picture = picture::read(fs::read(&source)?)?;
-            let spot = spot.ok_or_else(|| NotAMap::new("Непонятно, куда положить картинку."))?;
+            let spot = spot.ok_or_else(|| NotAMap::new("Непонятно, куда положить картинку"))?;
             let corners = lay(&spot, f64::from(picture.height) / f64::from(picture.width));
             Drawing { images: vec![GroundImage { file: keep(folder, 0, picture)?, corners }], ..Drawing::default() }
         }
@@ -349,7 +349,7 @@ fn build(folder: &Path, draft: &Path, name: &str, spot: Option<Spot>, id: &str) 
         Kind::Pmtiles => Drawing { tiles: Some(pmtiles::describe(&source)?), ..Drawing::default() },
     };
     if drawing.is_empty() {
-        return Err(NotAMap::new("В файле нечего показать на карте."));
+        return Err(NotAMap::new("В файле нечего показать на карте"));
     }
     if name.is_empty() {
         name = "Карта".into();
@@ -412,7 +412,14 @@ fn save(folder: &Path, card: &Card) -> std::io::Result<()> {
     write_whole(&folder.join(CARD), &serde_json::to_vec(card)?)
 }
 
-/// Имя файла без пути и расширения, только для показа.
+/// Имя с расширением, как у файла, который добавил человек.
+fn file_name(card: &Card) -> String {
+    let picture = card.drawing.images.first().filter(|_| card.kind == Kind::Picture);
+    let extension = picture.and_then(|image| image.file.rsplit_once('.')).map_or(card.kind.extension(), |(_, extension)| extension);
+    format!("{}.{extension}", card.name)
+}
+
+/// Имя файла без пути и расширения.
 fn title_of(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let title = name.rsplit_once('.').map_or(name, |(title, _)| title);
@@ -472,7 +479,7 @@ mod tests {
         let maps = Maps::open(folder.0.join("maps")).unwrap();
         let kml = r#"<kml><Document><GroundOverlay><Icon><href>../../evil.png</href></Icon><LatLonBox><north>60.8</north><south>60.7</south><east>28.9</east><west>28.7</west></LatLonBox></GroundOverlay></Document></kml>"#;
         let id = add(&maps, "../../Полигон.kmz", &kmz(&[("doc.kml", kml.as_bytes()), ("../../evil.png", &png(4, 4))])).unwrap();
-        assert_eq!(maps.list()[0].name, "Полигон");
+        assert_eq!(maps.list()[0].name, "Полигон.kmz");
         assert_eq!(maps.image(&id, 0).unwrap(), folder.0.join("maps").join(&id).join("image-0.png"));
         assert!(!folder.0.join("evil.png").exists() && !folder.0.join("../evil.png").exists());
     }

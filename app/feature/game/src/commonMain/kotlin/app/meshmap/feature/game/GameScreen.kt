@@ -22,8 +22,10 @@ import app.meshmap.design.distanceTo
 import app.meshmap.design.rememberClock
 import app.meshmap.engine.Game
 import app.meshmap.engine.Place
+import app.meshmap.engine.Vitals
 import app.meshmap.geo.Bounds
 import app.meshmap.map.MapCamera
+import app.meshmap.map.Follow
 import app.meshmap.map.MapSelf
 import app.meshmap.map.MapSurface
 import app.meshmap.map.MapTarget
@@ -73,9 +75,10 @@ public fun GameScreen(
             onVitalsShown()
         }
     }
-    LifecycleStartEffect(Unit) {
-        model.setMapVisible(true)
-        onStopOrDispose { model.setMapVisible(false) }
+    val turning = model.camera.follow == Follow.Heading
+    LifecycleStartEffect(turning) {
+        model.setCompassEnabled(turning)
+        onStopOrDispose { model.setCompassEnabled(false) }
     }
 
     LaunchedEffect(message) {
@@ -109,7 +112,7 @@ public fun GameScreen(
         MapSurface(
             scene = scene.copy(grid = grid),
             camera = model.camera,
-            self = state.self?.let { MapSelf(it.place, it.heading) },
+            self = state.self?.let { MapSelf(it.place, model.heading) },
             onTap = { targets ->
                 val others = targets.filter { it != MapTarget.Unit(game.me) }
                 val group = others.singleOrNull() as? MapTarget.Group
@@ -141,7 +144,7 @@ public fun GameScreen(
                     overlay = Overlay.Unit(player.id)
                     player.place?.let(model.camera::show)
                 },
-                onVitals = { overlay = Overlay.MyVitals },
+                onVitals = model::setVitals,
                 onSettings = onSettings,
                 onScan = onScan,
                 onCreate = onCreate,
@@ -149,7 +152,7 @@ public fun GameScreen(
         }
         when (val current = overlay) {
             null, Overlay.Nearby -> Unit
-            Overlay.MyVitals -> VitalsSheet(game.self, { model.setVitals(it); close() }, close)
+            Overlay.MyVitals -> VitalsSheet(state.buttons, game.self?.vitals ?: Vitals.Alive, { model.setVitals(it); close() }, close)
             is Overlay.Choose -> ChooseSheet(state, game, current.targets, { overlay = open(listOf(it)) }, close)
             is Overlay.Wheel -> MarkerWheel(
                 at = current.at,
@@ -229,7 +232,7 @@ private fun Overlay.place(game: Game): Place? = when (this) {
     else -> null
 }
 
-private const val MESSAGE_MS = 6_000L
+private const val MESSAGE_MS = 5_000L
 private const val SCENE_STEP_MS = 5_000
 private const val ZOOM_STEPS = 4
 

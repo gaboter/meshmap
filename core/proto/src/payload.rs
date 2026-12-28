@@ -1,4 +1,4 @@
-use crate::{DecodeError, PlayerId, Reader, Stamp, Writer};
+use crate::{DecodeError, Paint, PlayerId, Reader, Stamp, Writer};
 
 const EARTH_RADIUS_M: f64 = 6_371_008.8;
 
@@ -111,46 +111,6 @@ impl Position {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Vitals {
-    Alive = 0,
-    Wounded = 1,
-    Dead = 2,
-}
-
-impl TryFrom<u8> for Vitals {
-    type Error = DecodeError;
-
-    fn try_from(value: u8) -> Result<Self, DecodeError> {
-        match value {
-            0 => Ok(Self::Alive),
-            1 => Ok(Self::Wounded),
-            2 => Ok(Self::Dead),
-            other => Err(DecodeError::UnknownValue(other)),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Status {
-    pub vitals: Vitals,
-    pub since: Stamp,
-}
-
-impl Status {
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Writer::new();
-        out.u8(self.vitals as u8).u24(self.since.secs());
-        out.finish()
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        let mut input = Reader::new(bytes);
-        Ok(Self { vitals: Vitals::try_from(input.u8()?)?, since: Stamp::from_secs(input.u24()?) })
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Profile {
     pub public_key: [u8; 32],
@@ -159,8 +119,7 @@ pub struct Profile {
     /// Это не человек, а компьютер отряда: места у него нет и капитаном он не бывает.
     pub server: bool,
     pub callsign: String,
-    /// Номер цвета в палитре приложения. `None`: запись сделала прежняя версия, она о цветах не знает.
-    pub color: Option<u8>,
+    pub paint: Paint,
 }
 
 impl Profile {
@@ -172,10 +131,7 @@ impl Profile {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Writer::new();
         out.raw(&self.public_key).u24(self.joined.secs()).u8(self.flags()).block(self.callsign.as_bytes());
-        // Цвет стоит последним: прежняя версия читает запись до позывного и лишнего не замечает.
-        if let Some(color) = self.color {
-            out.u8(color);
-        }
+        self.paint.encode(&mut out);
         out.finish()
     }
 
@@ -198,7 +154,7 @@ impl Profile {
             left: flags & Self::LEFT != 0,
             server: flags & Self::SERVER != 0,
             callsign: callsign.to_owned(),
-            color: if input.is_empty() { None } else { Some(input.u8()?) },
+            paint: Paint::decode(&mut input)?,
         })
     }
 }
@@ -384,20 +340,16 @@ mod tests {
     }
 
     #[test]
-    fn profile_reads_the_old_record_without_color() {
+    fn profile_survives_encoding() {
         let profile = Profile {
             public_key: [7; 32],
             joined: Stamp::from_secs(5),
             left: false,
             server: false,
             callsign: "Лис".into(),
-            color: Some(11),
+            paint: Paint::Own([250, 120, 0]),
         };
-        let bytes = profile.encode();
-        assert_eq!(Profile::decode(&bytes).as_ref(), Ok(&profile));
-        let old = Profile { color: None, ..profile };
-        assert_eq!(old.encode(), bytes[..bytes.len() - 1], "цвет занимает один байт в конце");
-        assert_eq!(Profile::decode(&old.encode()), Ok(old));
+        assert_eq!(Profile::decode(&profile.encode()), Ok(profile));
     }
 
     #[test]

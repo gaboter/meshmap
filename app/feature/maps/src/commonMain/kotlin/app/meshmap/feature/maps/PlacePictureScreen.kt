@@ -116,7 +116,7 @@ private fun PlacingScreen(
 
         OverMap {
             if (placement == null) {
-                SearchOverMap(model, "Адрес или координаты", { camera.fit(it.bounds) }, onBack, reserve = Size.touch + Space.s)
+                SearchOverMap(model, "Место или координаты", { camera.fit(it.bounds) }, onBack, reserve = Size.touch + Space.s)
             } else {
                 MapBackButton(onBack)
             }

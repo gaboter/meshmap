@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use meshmap_crypto::{player_id, verify, Identity, Invite, SquadKeys, SIGNATURE_LEN};
 use meshmap_proto::{
-    CellKey, CellKind, DecodeError, Extension, GeoPoint, KeyChange, Marker, PictureId, PlayerId, Position, Profile,
-    Record, ServerNote, Stamp, Status, Vitals, Vouch, Writer,
+    CellKey, CellKind, DecodeError, Extension, GeoPoint, KeyChange, Look, Marker, Paint, PictureId, PlayerId, Position,
+    Profile, Record, ServerNote, Stamp, Status, VitalsId, Vouch, Writer,
 };
 
 use crate::picture::picture_id;
@@ -35,6 +35,7 @@ pub(crate) enum Body {
     /// Сам рисунок остаётся в записи, чтобы не держать его в памяти дважды.
     Picture(PictureId),
     Server(ServerNote),
+    Look(Look),
 }
 
 pub(crate) struct Cell {
@@ -48,11 +49,12 @@ pub(crate) struct Cell {
 pub struct PlayerView {
     pub id: PlayerId,
     pub callsign: Option<String>,
-    /// Номер цвета в палитре приложения.
-    pub color: u8,
+    pub paint: Paint,
     /// Компьютер отряда, а не человек.
     pub server: bool,
-    pub vitals: Vitals,
+    pub vitals: VitalsId,
+    /// Как это состояние выглядит у самого игрока.
+    pub look: Look,
     pub vitals_since: Option<Stamp>,
     pub position: Option<(Position, Stamp)>,
     pub last_heard: Stamp,
@@ -64,8 +66,6 @@ pub struct MarkerView {
     pub slot: u16,
     pub marker: Marker,
     pub expires: Stamp,
-    /// Когда срок назначен: от этого места считается полоска оставшегося времени.
-    pub prolonged: Stamp,
 }
 
 /// Последнее, что в отряде сказали о сервере.
@@ -169,6 +169,11 @@ impl World {
         self.publish(CellKind::Server, 0, Body::Server(note), plain, now)
     }
 
+    pub fn publish_look(&mut self, vitals: VitalsId, look: Look, now: Stamp) -> Record {
+        let plain = look.encode();
+        self.publish(CellKind::Look, vitals.0, Body::Look(look), plain, now)
+    }
+
     pub fn free_marker_slot(&self) -> u16 {
         self.free_slot(CellKind::Marker)
     }
@@ -260,6 +265,17 @@ impl World {
         }
     }
 
+    /// Вид состояния, каким его назвал сам игрок. `None`: своё состояние, описание которого ещё не дошло.
+    pub fn look_of(&self, player: PlayerId, vitals: VitalsId) -> Option<Look> {
+        self.published_look(player, vitals).cloned().or_else(|| Look::standard(vitals))
+    }
+
+    /// Состояния, вид которых игрок уже рассказал отряду.
+    pub fn published_looks(&self, player: PlayerId) -> Vec<VitalsId> {
+        let looks = self.cells.keys().filter(|key| key.author == player && key.kind == CellKind::Look);
+        looks.map(|key| VitalsId(key.slot)).collect()
+    }
+
     /// Самая поздняя запись, которую игрок сделал сам. Каким путём она пришла, неважно.
     pub fn last_heard(&self, player: PlayerId) -> Option<Stamp> {
         [CellKind::Position, CellKind::Status, CellKind::Profile]
@@ -284,11 +300,11 @@ impl World {
     }
 
     pub fn markers(&self, now: Stamp) -> Vec<MarkerView> {
-        let mut extensions: HashMap<(PlayerId, u16), (Stamp, Stamp)> = HashMap::new();
+        let mut extensions: HashMap<(PlayerId, u16), Stamp> = HashMap::new();
         for cell in self.cells.values().filter(|cell| cell.trusted) {
             if let Body::Extension(extension) = &cell.body {
-                let term = (extension.until, cell.record.stamp);
-                extensions.entry((extension.owner, extension.slot)).and_modify(|known| *known = term.max(*known)).or_insert(term);
+                let until = extensions.entry((extension.owner, extension.slot)).or_insert(extension.until);
+                *until = extension.until.max(*until);
             }
         }
         let mut markers: Vec<MarkerView> = self
@@ -297,10 +313,9 @@ impl World {
             .filter(|(_, cell)| cell.trusted)
             .filter_map(|(key, cell)| match &cell.body {
                 Body::Marker(marker) if !marker.removed => {
-                    let own = (marker.expires, marker.created);
-                    let extended = extensions.get(&(key.author, key.slot)).copied().unwrap_or(own);
-                    let (expires, prolonged) = own.max(extended);
-                    Some(MarkerView { author: key.author, slot: key.slot, marker: marker.clone(), expires, prolonged })
+                    let extended = extensions.get(&(key.author, key.slot)).copied();
+                    let expires = extended.map_or(marker.expires, |until| until.max(marker.expires));
+                    Some(MarkerView { author: key.author, slot: key.slot, marker: marker.clone(), expires })
                 }
                 _ => None,
             })
@@ -347,16 +362,28 @@ impl World {
     fn player(&self, id: PlayerId) -> PlayerView {
         let status = self.status_of(id);
         let profile = self.profile_of(id);
+        // Описание своего состояния идёт сразу за самим состоянием. До тех пор боец показан живым.
+        let known = status.and_then(|status| Some((status.vitals, self.look_of(id, status.vitals)?)));
+        let (vitals, look) =
+            known.or_else(|| Some((VitalsId::ALIVE, self.look_of(id, VitalsId::ALIVE)?))).expect("у «Жив» вид есть всегда");
         PlayerView {
             id,
             callsign: profile.map(|profile| profile.callsign.clone()),
-            // Пока цвет не назван, он зависит только от номера игрока и поэтому у всех одинаков.
-            color: profile.and_then(|profile| profile.color).unwrap_or(id.0 as u8),
+            paint: profile.map_or(Paint::of(id), |profile| profile.paint),
             server: profile.is_some_and(|profile| profile.server),
-            vitals: status.map_or(Vitals::Alive, |status| status.vitals),
+            vitals,
+            look,
             vitals_since: status.map(|status| status.since),
             position: self.position_of(id),
             last_heard: self.last_heard(id).unwrap_or_default(),
+        }
+    }
+
+    fn published_look(&self, player: PlayerId, vitals: VitalsId) -> Option<&Look> {
+        let cell = self.cells.get(&CellKey { author: player, kind: CellKind::Look, slot: vitals.0 })?;
+        match &cell.body {
+            Body::Look(look) if cell.trusted => Some(look),
+            _ => None,
         }
     }
 
@@ -499,6 +526,7 @@ fn decode_body(kind: CellKind, plain: &[u8]) -> Result<Body, DecodeError> {
         CellKind::KeyChange => Body::KeyChange(KeyChange::decode(plain)?),
         CellKind::Picture => Body::Picture(picture_id(plain)),
         CellKind::Server => Body::Server(ServerNote::decode(plain)?),
+        CellKind::Look => Body::Look(Look::decode(plain)?),
     })
 }
 
@@ -519,7 +547,7 @@ mod tests {
     }
 
     fn profile(world: &World) -> Profile {
-        Profile { public_key: world.my_public_key(), joined: now(), left: false, server: false, callsign: "Лис".into(), color: None }
+        Profile { public_key: world.my_public_key(), joined: now(), left: false, server: false, callsign: "Лис".into(), paint: Paint::Ready(0) }
     }
 
     fn marker() -> Marker {
@@ -535,22 +563,38 @@ mod tests {
     #[test]
     fn newer_record_replaces_older() {
         let (mut mine, mut theirs) = (world(1), world(2));
-        let old = theirs.publish_status(Status { vitals: Vitals::Alive, since: now() }, now());
-        let new = theirs.publish_status(Status { vitals: Vitals::Wounded, since: now() }, now());
+        let old = theirs.publish_status(Status { vitals: VitalsId::ALIVE, since: now() }, now());
+        let new = theirs.publish_status(Status { vitals: VitalsId::WOUNDED, since: now() }, now());
         assert!(new.stamp > old.stamp, "время одной ячейки не повторяется");
         assert_eq!(mine.merge(new, now()), Merge::Accepted);
         assert_eq!(mine.merge(old, now()), Merge::Stale);
-        assert_eq!(mine.status_of(theirs.me()).unwrap().vitals, Vitals::Wounded);
+        assert_eq!(mine.status_of(theirs.me()).unwrap().vitals, VitalsId::WOUNDED);
     }
 
     #[test]
     fn color_comes_from_the_profile_or_from_the_player_number() {
         let (mut mine, mut theirs) = (world(1), world(2));
-        let old = profile(&theirs);
-        mine.merge(theirs.publish_profile(old.clone(), now()), now());
-        assert_eq!(mine.players()[0].color, theirs.me().0 as u8);
-        mine.merge(theirs.publish_profile(Profile { color: Some(3), ..old }, now()), now());
-        assert_eq!(mine.players()[0].color, 3);
+        mine.merge(theirs.publish_status(Status { vitals: VitalsId::ALIVE, since: now() }, now()), now());
+        assert_eq!(mine.players()[0].paint, Paint::of(theirs.me()));
+        let profile = Profile { paint: Paint::Own([1, 2, 3]), ..profile(&theirs) };
+        mine.merge(theirs.publish_profile(profile, now()), now());
+        assert_eq!(mine.players()[0].paint, Paint::Own([1, 2, 3]));
+    }
+
+    #[test]
+    fn own_state_shows_up_together_with_its_look() {
+        let (mut mine, mut theirs) = (world(1), world(2));
+        let (rest, look) = (VitalsId(3), Look { title: "Отдых".into(), sign: 3, paint: Paint::Ready(6) });
+        mine.merge(theirs.publish_profile(profile(&theirs), now()), now());
+        mine.merge(theirs.publish_status(Status { vitals: rest, since: now() }, now()), now());
+        assert_eq!(mine.players()[0].vitals, VitalsId::ALIVE, "вид ещё не дошёл");
+        mine.merge(theirs.publish_look(rest, look.clone(), now()), now());
+        assert_eq!((mine.players()[0].vitals, &mine.players()[0].look), (rest, &look));
+
+        // Изменили название: время состояния прежнее, а вид новый.
+        let renamed = Look { title: "Сон".into(), ..look };
+        mine.merge(theirs.publish_look(rest, renamed.clone(), now()), now());
+        assert_eq!((mine.players()[0].look.clone(), mine.players()[0].vitals_since), (renamed, Some(now())));
     }
 
     #[test]
@@ -605,7 +649,7 @@ mod tests {
     #[test]
     fn records_from_the_future_are_rejected() {
         let (mut mine, mut theirs) = (world(1), world(2));
-        let record = theirs.publish_status(Status { vitals: Vitals::Alive, since: now() }, now().plus(3600));
+        let record = theirs.publish_status(Status { vitals: VitalsId::ALIVE, since: now() }, now().plus(3600));
         assert_eq!(mine.merge(record, now()), Merge::Rejected);
     }
 }

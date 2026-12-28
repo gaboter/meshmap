@@ -71,8 +71,8 @@ private fun RecordingRow(recording: Recording, onRecord: (Boolean) -> Unit) {
     val writing = recording.on && !recording.failed
     ListRow(
         title = when {
-            writing -> "Идёт запись"
-            recording.failed -> "Запись остановилась"
+            writing -> "Трек пишется"
+            recording.failed -> "Трек остановился"
             else -> "Записать трек"
         },
         note = when {
@@ -92,8 +92,8 @@ private fun Records(tracks: List<TrackCard>, onOpen: (TrackCard) -> Unit, onDele
     val list = rememberLazyListState()
     val swiped = remember { SwipedRow() }
     var deleting by remember { mutableStateOf<TrackCard?>(null) }
-    Caption("Записи")
-    if (tracks.isEmpty()) Empty("Записей нет", glyph = Glyph.Trail)
+    Caption("Мои треки")
+    if (tracks.isEmpty()) Empty("Треков нет", glyph = Glyph.Trail)
     LazyColumn(Modifier.fillMaxWidth().clipSwiped().scrollbar(list), list, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         items(tracks, key = { it.id }) { track ->
             SwipeRow(track.id, swiped, onDelete = { deleting = track }) {
@@ -103,7 +103,7 @@ private fun Records(tracks: List<TrackCard>, onOpen: (TrackCard) -> Unit, onDele
     }
     deleting?.let { track ->
         Dialog(
-            title = "Удалить запись ${formatMoment(track.startedAt)}?",
+            title = "Удалить трек ${formatMoment(track.startedAt)}?",
             text = null,
             confirm = "Удалить",
             onConfirm = { onDelete(track); deleting = null },

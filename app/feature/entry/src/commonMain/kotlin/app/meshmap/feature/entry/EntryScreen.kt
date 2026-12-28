@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.meshmap.design.Glyph
-import app.meshmap.design.Icon
 import app.meshmap.design.Label
 import app.meshmap.design.Logo
 import app.meshmap.design.MeIcon
@@ -44,7 +44,7 @@ public fun EntryScreen(
     onSolo: () -> Unit,
 ) {
     val landscape = isLandscape()
-    SceneryScreen(top = { if (!landscape) Callsign(callsign, onCallsign) }) {
+    SceneryScreen(top = { if (!landscape) Callsign(callsign, onCallsign, Modifier.padding(start = Space.s, top = Space.m)) }) {
         if (landscape) Callsign(callsign, onCallsign, Modifier.align(Alignment.End).padding(bottom = Space.l))
         val height = if (landscape) Modifier.weight(1f) else Modifier.heightIn(min = Size.wideButton)
         WideButton("Сканировать код отряда", onScan, height, Glyph.Code, primary = true, large = true)
@@ -60,24 +60,24 @@ public fun EntryScreen(
     }
 }
 
-/** Отряд на карте и логотип, под ними или справа от них [content]. */
+/** Отряд на карте и логотип, под ними или справа от них [content]. [bottom]: поле под ним в вертикальном виде. */
 @Composable
-internal fun SceneryScreen(top: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+internal fun SceneryScreen(bottom: Dp = 20.dp, top: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val landscape = isLandscape()
     Box(Modifier.fillMaxSize().background(MeshmapTheme.colors.window)) {
         SquadScenery(landscape)
-        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(Space.m)) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             top()
             if (landscape) {
-                Logo(Modifier.align(Alignment.BottomStart).padding(Space.m))
+                Logo(Modifier.align(Alignment.BottomStart).padding(start = Space.xl, end = ACTIONS + Space.xl, bottom = 14.dp))
                 Column(
-                    Modifier.align(Alignment.BottomEnd).width(369.dp).fillMaxHeight(),
+                    Modifier.align(Alignment.BottomEnd).padding(Space.m).width(ACTIONS).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(Space.s, Alignment.Bottom),
                     content = content,
                 )
             } else {
                 Column(
-                    Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.xs),
+                    Modifier.align(Alignment.BottomCenter).padding(start = Space.m, end = Space.m, bottom = bottom),
                     verticalArrangement = Arrangement.spacedBy(Space.s),
                 ) {
                     Logo(Modifier.padding(bottom = Space.s))
@@ -99,3 +99,6 @@ private fun Callsign(callsign: String, onClick: () -> Unit, modifier: Modifier =
         Label(callsign, Modifier.weight(1f, fill = false), style = MeshmapTheme.type.title)
     }
 }
+
+/** Ширина столбца с кнопками в горизонтальном виде. */
+private val ACTIONS = 336.dp

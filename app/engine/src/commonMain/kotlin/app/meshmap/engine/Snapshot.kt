@@ -7,6 +7,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 public data class Snapshot(
     val callsign: String? = null,
+    /** Мои кнопки состояния по порядку. */
+    val buttons: List<Vitals> = emptyList(),
+    /** Убранные «Жив», «Ранен» и «Мёртв»: их можно вернуть. */
+    val removedButtons: List<Vitals> = emptyList(),
     val game: Game? = null,
     val games: List<GameCard> = emptyList(),
     val recording: Recording = Recording(),
@@ -34,8 +38,17 @@ public data class TrackCard(
     val meters: Double,
 )
 
+/** Записанный путь. */
 @Serializable
-public data class TrackPoint(val at: Long, val place: Place, val vitals: Vitals)
+public data class Track(
+    /** Как выглядят состояния, которые встречаются в [points]. */
+    val looks: List<Vitals>,
+    val points: List<TrackPoint>,
+)
+
+/** [vitals]: номер состояния. */
+@Serializable
+public data class TrackPoint(val at: Long, val place: Place, val vitals: Int)
 
 /** Что происходит со связью прямо сейчас. */
 @Serializable
@@ -175,8 +188,7 @@ public enum class LinkState {
 public data class Player(
     val id: Long,
     val callsign: String? = null,
-    /** Номер цвета в палитре. Больше её длины быть может: номера идут по кругу. */
-    val color: Int = 0,
+    val color: Paint = Paint.Ready(0),
     /** Компьютер отряда, а не человек. */
     val server: Boolean = false,
     val vitals: Vitals,
@@ -199,7 +211,13 @@ public data class Player(
 
 /** Кусок следа, пройденный без разрывов связи в одном состоянии. */
 @Serializable
-public data class TrailPiece(val vitals: Vitals, val points: List<Place>)
+public data class TrailPiece(
+    /** Номер состояния. */
+    val vitals: Int,
+    /** Цвет состояния. `null`: цвет самого бойца. */
+    val paint: Paint? = null,
+    val points: List<Place>,
+)
 
 @Serializable
 public data class Marker(
@@ -213,8 +231,6 @@ public data class Marker(
     val picture: String? = null,
     val place: Place,
     val authorCallsign: String? = null,
-    val createdAt: Long,
-    val prolongedAt: Long,
     val expiresAt: Long,
 ) {
     val id: String get() = "$author-$slot"

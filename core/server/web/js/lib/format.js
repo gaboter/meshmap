@@ -19,6 +19,8 @@ export function age(ms) {
   return plural(Math.floor(seconds / 86400), 'день', 'дня', 'дней')
 }
 
+export const ago = ms => `${age(ms)} назад`
+
 /** «3 ч 10 мин», «4 мин», «20 с». */
 export function duration(ms) {
   const minutes = Math.floor(ms / 60000)
@@ -28,11 +30,26 @@ export function duration(ms) {
 
 export const length = meters => (meters < 1000 ? `${Math.round(meters)} м` : `${tenths(meters / 1000)} км`)
 
-export function size(bytes) {
+/** «1,4 × 0,9 км», «800 × 350 м». */
+export function area(width, height) {
+  const far = Math.max(width, height) >= 1000
+  const [across, down] = [width, height].map(meters => (far ? tenths(meters / 1000) : Math.round(meters)))
+  return `${across} × ${down} ${far ? 'км' : 'м'}`
+}
+
+function measure(bytes) {
   const megabytes = bytes / 1048576
-  if (megabytes < 1) return `${Math.ceil(bytes / 1024)} КБ`
-  if (megabytes >= 1024) return `${tenths(megabytes / 1024)} ГБ`
-  return `${megabytes < 10 ? tenths(megabytes) : Math.round(megabytes)} МБ`
+  if (megabytes < 1) return [Math.ceil(bytes / 1024), 'КБ']
+  if (megabytes >= 1024) return [tenths(megabytes / 1024), 'ГБ']
+  return [megabytes < 10 ? tenths(megabytes) : Math.round(megabytes), 'МБ']
+}
+
+export const size = bytes => measure(bytes).join(' ')
+
+/** «34 из 58 МБ», «120 МБ из 1 ГБ». */
+export function outOf(done, total) {
+  const [[part, unit], [, whole]] = [measure(done), measure(total)]
+  return `${part}${unit === whole ? '' : ` ${unit}`} из ${size(total)}`
 }
 
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']

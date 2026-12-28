@@ -86,7 +86,7 @@ public actual fun MapSurface(
             drawing.strokes.forEach { drawPath(path(it.places), Color(it.color.toInt()), alpha, Stroke(it.width.dp.toPx())) }
         }
         scene.trails.forEach { trail ->
-            trail.segments.forEach { drawPath(path(it), trail.color, style = Stroke(4.dp.toPx(), join = StrokeJoin.Round)) }
+            trail.segments.forEach { drawPath(path(it), trail.color, style = Stroke(TRAIL_WIDTH.dp.toPx(), join = StrokeJoin.Round)) }
         }
         scene.selection?.let { drawCentered(images.ring(), it.onScreen()) }
         val labels = placeLabels(
@@ -102,7 +102,7 @@ public actual fun MapSurface(
         }
         scene.markers.forEach { marker ->
             val image = when (val icon = marker.icon) {
-                is MarkerIcon.Common -> images.sign(icon.sign)
+                is MarkerIcon.Common -> images.marker(icon.sign)
                 is MarkerIcon.Own -> images.own(icon.picture)
             }
             drawCentered(image, marker.place.onScreen())
@@ -110,7 +110,7 @@ public actual fun MapSurface(
         // Порядок тот же, что у слоёв настоящей карты: я поверх всех.
         val (me, others) = scene.units.partition { it.isMe }
         others.forEach(::drawDrop)
-        others.forEach { unit -> unit.sign?.let { drawCentered(images.sign(it), unit.place.onScreen()) } }
+        others.forEach { unit -> unit.badge?.let { drawCentered(images.vitals(it), unit.place.onScreen()) } }
         scene.groups.forEach { drawCentered(images.group(it.members.size, it.worst), it.place.onScreen()) }
         me.forEach(::drawDrop)
     }

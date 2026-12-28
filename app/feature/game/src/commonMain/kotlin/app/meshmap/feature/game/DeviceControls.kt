@@ -17,6 +17,9 @@ public interface DeviceControls {
     /** Попросить систему не ограничивать приложение ради батареи. */
     public fun allowBackground()
 
+    /** Держать экран вертикально или горизонтально, как бы ни лежал телефон. `null`: снова поворачивается сам. */
+    public fun holdScreen(landscape: Boolean?)
+
     /** Спросить всё недостающее сразу, один раз при входе в игру. */
     public fun prepare(withBluetooth: Boolean)
 }

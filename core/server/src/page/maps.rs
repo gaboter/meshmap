@@ -50,7 +50,7 @@ async fn add(State(page): State<Page>, Query(new): Query<New>, body: Body) -> Re
     }
     let spot = Spot { lon: new.lon, lat: new.lat, span: new.span };
     let added = tokio::task::spawn_blocking(move || page.app.maps.add(&draft, &new.name, Some(spot))).await;
-    Ok(Json(added.map_err(|_| Problem("Карта не открылась.".into()))??))
+    Ok(Json(added.map_err(|_| Problem("Карта не открылась".into()))??))
 }
 
 async fn receive(body: Body, draft: &std::path::Path) -> std::io::Result<()> {

@@ -20,6 +20,7 @@ import app.meshmap.geo.Coverage
 import app.meshmap.map.MapCamera
 import app.meshmap.markers.MarkerKit
 import app.meshmap.markers.MarkerKits
+import app.meshmap.preferences.Spot
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.preferences.UserSettings
 import app.meshmap.server.ServerStatus
@@ -40,6 +41,8 @@ import kotlinx.coroutines.launch
 
 public data class GameState(
     val game: Game? = null,
+    /** Мои кнопки состояния по порядку. */
+    val buttons: List<Vitals> = emptyList(),
     val radio: RadioStatus = RadioStatus.Ready,
     val gps: GpsStatus = GpsStatus.Searching(0),
     val self: SelfPlace? = null,
@@ -68,7 +71,7 @@ public class GameViewModel(
     private val live = combine(
         session.snapshot, session.radio, session.gps, session.self, preferences.settings,
     ) { snapshot, radio, gps, self, settings ->
-        GameState(snapshot?.game, radio, gps, self, settings)
+        GameState(snapshot?.game, snapshot?.buttons.orEmpty(), radio, gps, self, settings)
     }
 
     private val shownMaps = maps.maps.map { all -> all.filter { it.shown }.asReversed() }.distinctUntilChanged()
@@ -78,6 +81,9 @@ public class GameViewModel(
     ) { live, maps, pictures, kit, kitPictures ->
         live.copy(maps = maps, pictures = pictures, kit = kit, kitPictures = kitPictures)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GameState())
+
+    /** Нужно только камере, и меняется слишком часто, чтобы быть в [state]. */
+    public val heading: StateFlow<Double?> = session.heading
 
     /** Меняется с каждым пакетом, поэтому в [state] его нет: иначе с ним пересобиралась бы вся карта. */
     public val server: StateFlow<ServerStatus?> = session.server
@@ -105,13 +111,18 @@ public class GameViewModel(
         }
     }
 
+    /** Сказать что-то поверх карты. */
+    public fun say(text: String) {
+        messageFlow.value = text
+    }
+
     public fun hideMessage() {
         messageFlow.value = null
     }
 
-    public fun setMapVisible(visible: Boolean): Unit = session.setMapVisible(visible)
+    public fun setCompassEnabled(enabled: Boolean): Unit = session.setCompassEnabled(enabled)
 
-    public fun setVitals(vitals: Vitals): Unit = send(Event.SetVitals(vitals))
+    public fun setVitals(vitals: Vitals): Unit = send(Event.SetVitals(vitals.id))
 
     public fun placeMarker(place: Place, choice: Choice) {
         val lifetime = state.value.settings.markerMinutes * 60L
@@ -132,6 +143,13 @@ public class GameViewModel(
 
     public fun setMarkerMinutes(minutes: Int) {
         viewModelScope.launch { preferences.save(state.value.settings.copy(markerMinutes = minutes)) }
+    }
+
+    public fun savePlaces(landscape: Boolean, places: Map<String, Spot>) {
+        val (settings, buttons) = state.value.run { settings to buttons }
+        // Кнопки, которую удалили, на карте больше не будет.
+        val current = places.filterKeys { key -> !MapControl.isState(key) || buttons.any { MapControl.State(it.id).key == key } }
+        viewModelScope.launch { preferences.save(settings.copy(places = settings.places.with(landscape, current))) }
     }
 
     private suspend fun loadPictures(needed: Set<String>) {

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
+import app.meshmap.engine.Paint
 import app.meshmap.engine.Vitals
 import kotlin.math.PI
 import kotlin.math.acos
@@ -52,7 +53,7 @@ public abstract class DropPainter internal constructor(private val radius: Float
 
 /** Я: капля крупнее, чем у остальных, с точкой в середине. Состояние показывает рамка. */
 public class MePainter(
-    private val color: Color,
+    private val paint: Paint,
     private val colors: Palette,
     private val vitals: Vitals = Vitals.Alive,
     /** GPS сейчас молчит, место последнее известное: внутри пусто. */
@@ -60,11 +61,11 @@ public class MePainter(
     directed: Boolean = true,
 ) : DropPainter(radius = 13f, nose = 21.27f, directed) {
     override fun DrawScope.drawDrop(shape: Path) {
+        val color = colors.of(paint)
         drawPath(shape, if (hollow) colors.outline else color)
-        val frame = colors.of(vitals) ?: color.takeIf { hollow }
         // Рамка целиком внутри капли: половину линии срезает её край.
-        if (frame != null) clipPath(shape) { drawPath(shape, frame, style = Stroke(FRAME * 2)) }
-        drawCircle(if (hollow) color else colors.onDead, DOT, Offset(GRID / 2, GRID / 2))
+        if (hollow || !vitals.isAlive) clipPath(shape) { drawPath(shape, colors.of(vitals, alive = color), style = Stroke(FRAME * 2)) }
+        drawCircle(if (hollow) color else colors.dotOn(paint), DOT, Offset(GRID / 2, GRID / 2))
     }
 
     private companion object {
@@ -73,7 +74,7 @@ public class MePainter(
     }
 }
 
-/** Другой боец. Знак раненого или мёртвого ложится сверху отдельно: он не поворачивается вместе с каплей. */
+/** Другой боец. Знак состояния ложится сверху отдельно: он не поворачивается вместе с каплей. */
 public class AllyPainter(
     private val color: Color,
     private val outline: Color,
@@ -100,22 +101,22 @@ public class AllyPainter(
 /** Мой знак вне карты. Капля с носом стоит по высоте ровно посередине. */
 @Composable
 public fun MeIcon(
-    color: Color,
+    paint: Paint = MeshmapTheme.colors.self,
     vitals: Vitals = Vitals.Alive,
     hollow: Boolean = false,
     directed: Boolean = false,
     size: Dp = Size.iconLarge,
 ) {
     val colors = MeshmapTheme.colors
-    val painter = remember(color, colors, vitals, hollow, directed) { MePainter(color, colors, vitals, hollow, directed) }
+    val painter = remember(paint, colors, vitals, hollow, directed) { MePainter(paint, colors, vitals, hollow, directed) }
     DropIcon(painter, size, if (directed) Modifier.offset(y = size / 8) else Modifier)
 }
 
 /** Живой боец вне карты: направления там нет. */
 @Composable
-public fun AllyIcon(color: Color, hollow: Boolean, size: Dp = Size.iconLarge) {
-    val outline = MeshmapTheme.colors.outline
-    DropIcon(remember(color, outline, hollow) { AllyPainter(color, outline, hollow, directed = false) }, size)
+public fun AllyIcon(paint: Paint, hollow: Boolean, size: Dp = Size.iconLarge) {
+    val colors = MeshmapTheme.colors
+    DropIcon(remember(paint, colors, hollow) { AllyPainter(colors.of(paint), colors.outline, hollow, directed = false) }, size)
 }
 
 /** Поля у капли шире, чем у остальных знаков: рисуем её за край, чтобы круги были одного роста. */
@@ -125,10 +126,3 @@ private fun DropIcon(painter: Painter, size: Dp, modifier: Modifier = Modifier) 
 
 /** Сторона рисунка остальных знаков. */
 private const val SIGN_GRID = 32f
-
-/** Цвет состояния. У живого своего нет. */
-private fun Palette.of(vitals: Vitals): Color? = when (vitals) {
-    Vitals.Alive -> null
-    Vitals.Wounded -> medium
-    Vitals.Dead -> dead
-}

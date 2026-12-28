@@ -58,7 +58,7 @@ class DownloadNotification(private val context: Context, incoming: IncomingMaps,
         .build()
 
     private fun stopped(map: IncomingMap) = builder(map)
-        .setContentText(if (map.state == IncomingState.NoSpace) "Не хватает места на телефоне" else "Не докачалась. Продолжить можно в «Моих картах»")
+        .setContentText(if (map.state == IncomingState.NoSpace) "Нет места на телефоне" else "Не докачалась")
         .setAutoCancel(true)
         .build()
 

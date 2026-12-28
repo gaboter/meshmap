@@ -4,19 +4,22 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use meshmap_crypto::{random_bytes, Code, Identity, Invite, InviteError};
 use meshmap_mesh::{LinkId, LinkKind};
-use meshmap_proto::{GeoPoint, MarkerSign, PictureId, PlayerId, ServerCard};
+use meshmap_proto::{GeoPoint, MarkerSign, PictureId, PlayerId, ServerCard, VitalsId};
 use meshmap_store::{GameId, Store, StoreError, StoredGame, TrackId};
+use serde::Serialize;
 use thiserror::Error;
 
-use crate::api::{Action, Event, Fix, Now, Outcome, Query, Refusal};
+use crate::api::{Action, Event, Fix, Now, Outcome, PaintType, Query, Refusal};
+use crate::buttons::Buttons;
 use crate::game::{Game, MAX_PICTURE_BYTES};
 use crate::hex::parse_hex;
 use crate::recorder::Recorder;
 use crate::server::{show_card, ServerChoice};
-use crate::snapshot::{Answer, CodeSnapshot, GameCard, Place, Snapshot, TrackCard, TrackPointSnapshot};
+use crate::snapshot::{Answer, CodeSnapshot, GameCard, Place, Snapshot, TrackCard, TrackPointSnapshot, TrackSnapshot};
 
 const CALLSIGN: &str = "callsign";
 const COLOR: &str = "color";
+const BUTTONS: &str = "vitals_buttons";
 const ACTIVE_GAME: &str = "active_game";
 const RECORD_TRACK: &str = "record_track";
 const WATCH_TRAILS: &str = "watch_trails";
@@ -48,7 +51,8 @@ pub struct Engine {
     role: Role,
     store: Store,
     callsign: Option<String>,
-    color: Option<u8>,
+    color: Option<PaintType>,
+    buttons: Buttons,
     game: Option<Game>,
     recorder: Recorder,
     /// Насколько часы телефона отстают от спутников.
@@ -70,9 +74,10 @@ impl Engine {
 
     fn with_store(store: Store, role: Role) -> Result<Self> {
         let callsign = store.setting(CALLSIGN)?;
-        let color = store.setting(COLOR)?.and_then(|color| color.parse().ok());
+        let color = store.setting(COLOR)?.and_then(|color| serde_json::from_str(&color).ok());
+        let buttons = Buttons::load(store.setting(BUTTONS)?.as_deref());
         let recorder = Recorder::new(store.setting(RECORD_TRACK)?.is_some());
-        Ok(Self { role, store, callsign, color, game: None, recorder, clock_offset_ms: 0 })
+        Ok(Self { role, store, callsign, color, buttons, game: None, recorder, clock_offset_ms: 0 })
     }
 
     /// Продолжает игру, которая шла, когда приложение закрылось.
@@ -95,6 +100,15 @@ impl Engine {
         match event {
             Event::SetCallsign { callsign } => self.set_callsign(callsign.trim(), now, &mut outcome)?,
             Event::SetColor { color } => self.set_color(color, now, &mut outcome)?,
+            Event::PutButton { id, title, sign, paint } => {
+                self.edit_buttons(|buttons| buttons.put(id.map(VitalsId), title.trim(), sign, paint), now, &mut outcome)?;
+            }
+            Event::RemoveButton { id } => {
+                self.edit_buttons(|buttons| buttons.show(VitalsId(id), false), now, &mut outcome)?;
+            }
+            Event::RestoreButton { id } => {
+                self.edit_buttons(|buttons| buttons.show(VitalsId(id), true), now, &mut outcome)?;
+            }
             Event::CreateSquad { name, duration_secs } => self.create(name, duration_secs, now, &mut outcome)?,
             Event::JoinSquad { code } => self.join(&code, now, &mut outcome)?,
             Event::OpenSolo => self.open_solo(now, &mut outcome)?,
@@ -128,7 +142,7 @@ impl Engine {
                     if let Event::Fix(fix) = &event {
                         outcome.changed |= self.recorder.fix(fix, game.vitals(), game.id(), &self.store, now);
                     }
-                    play(game, event, now, &mut outcome)?;
+                    play(game, event, &self.buttons, now, &mut outcome)?;
                 }
             }
         }
@@ -163,6 +177,8 @@ impl Engine {
         });
         Ok(Snapshot {
             callsign: self.callsign.clone(),
+            buttons: self.buttons.shown(),
+            removed_buttons: self.buttons.restorable(),
             game: game.map(|game| game.snapshot(now)),
             games,
             recording: self.recorder.snapshot(),
@@ -177,9 +193,9 @@ impl Engine {
                 let points = self.store.track_points(TrackId(track))?.into_iter().map(|point| TrackPointSnapshot {
                     at: point.at,
                     place: Place { lat: point.point.lat, lon: point.point.lon },
-                    vitals: point.vitals.into(),
+                    vitals: point.vitals.0,
                 });
-                Answer::Track(points.collect())
+                Answer::Track(TrackSnapshot { looks: self.buttons.all(), points: points.collect() })
             }
             Query::Picture { picture } => {
                 let image = parse_hex(&picture).and_then(|id| game?.picture(PictureId(id)));
@@ -202,12 +218,23 @@ impl Engine {
         Ok(())
     }
 
-    fn set_color(&mut self, color: u8, now: Now, outcome: &mut Outcome) -> Result<()> {
+    fn set_color(&mut self, color: PaintType, now: Now, outcome: &mut Outcome) -> Result<()> {
         if self.color != Some(color) {
-            self.store.set_setting(COLOR, Some(&color.to_string()))?;
+            self.store.set_setting(COLOR, Some(&json(&color)))?;
             self.color = Some(color);
             self.introduce(now, outcome);
         }
+        Ok(())
+    }
+
+    fn edit_buttons(&mut self, edit: impl FnOnce(&mut Buttons), now: Now, outcome: &mut Outcome) -> Result<()> {
+        edit(&mut self.buttons);
+        self.store.set_setting(BUTTONS, Some(&json(&self.buttons)))?;
+        if let Some(game) = &mut self.game {
+            game.follow_buttons(&self.buttons, now);
+            game.pump(now, outcome);
+        }
+        outcome.changed = true;
         Ok(())
     }
 
@@ -354,6 +381,7 @@ impl Engine {
         let Ok(invite) = Invite::decode(&stored.invite) else { return Ok(()) };
         let callsign = self.callsign.as_deref().unwrap_or_default();
         let mut game = Game::open(&stored, invite, self.role, callsign, self.color, &self.store, now)?;
+        game.follow_buttons(&self.buttons, now);
         game.watch_all_trails(self.store.setting(WATCH_TRAILS)?.is_some());
         game.watch_my_trail(self.store.setting(HIDE_MY_TRAIL)?.is_none());
         if game.ended(now) {
@@ -433,7 +461,7 @@ impl Engine {
 }
 
 /// События, которые касаются только открытой игры.
-fn play(game: &mut Game, event: Event, now: Now, outcome: &mut Outcome) -> Result<()> {
+fn play(game: &mut Game, event: Event, buttons: &Buttons, now: Now, outcome: &mut Outcome) -> Result<()> {
     match event {
         Event::PeerSeen { peer, rssi } => game.peer_seen(PlayerId(peer), rssi, now),
         Event::ConnectFailed { peer } => game.connect_failed(PlayerId(peer), now),
@@ -450,7 +478,9 @@ fn play(game: &mut Game, event: Event, now: Now, outcome: &mut Outcome) -> Resul
         Event::Fix(fix) => game.fix(fix, now, outcome),
         command => {
             match command {
-                Event::SetVitals { vitals } => game.set_vitals(vitals.into(), now),
+                // То же состояние началось раньше, время не сбрасываем.
+                Event::SetVitals { vitals } if VitalsId(vitals) == game.vitals() => {}
+                Event::SetVitals { vitals } => game.set_vitals(VitalsId(vitals), buttons, now),
                 Event::PlaceMarker { lat, lon, kind, lifetime_secs } => {
                     game.place_marker(GeoPoint { lat, lon }, MarkerSign::Common(kind.into()), lifetime_secs, now);
                 }
@@ -508,6 +538,10 @@ fn refuse(error: InviteError) -> Refusal {
         InviteError::NotAnInvite => Refusal::NotAnInvite,
         InviteError::NewerVersion => Refusal::NewerVersion,
     }
+}
+
+fn json(value: &impl Serialize) -> String {
+    serde_json::to_string(value).expect("строки и числа всегда становятся JSON")
 }
 
 fn unix_secs(now: Now) -> u32 {

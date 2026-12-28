@@ -76,7 +76,7 @@ pub fn open_in_browser(address: &str) {
 
 /// Спрашивает поверх всех окон, как в диалоге С6б.
 pub fn ask_to_stop() -> bool {
-    let text = "Остановить сервер?\n\nОтряд останется на связи через Bluetooth. Когда сервер запустится снова, телефоны подключатся сами.";
+    let text = "Остановить сервер?\n\nОтряд останется на связи по Bluetooth. После запуска ссылка может смениться.";
     let look = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND;
     // SAFETY: обе строки с нулём на конце.
     unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide("meshmap").as_ptr(), look) == IDYES }

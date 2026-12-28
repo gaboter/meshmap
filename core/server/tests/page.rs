@@ -57,7 +57,7 @@ async fn live_state_needs_the_key_and_then_tells_everything() {
     assert_eq!(state["server"]["link"], server.link());
     assert_eq!(state["server"]["qr"]["cells"].as_str().unwrap().len() as u64, state["server"]["qr"]["side"].as_u64().unwrap().pow(2));
     // Проверка идёт на 127.0.0.1, и страница обязана сказать, что телефонам сюда не попасть.
-    assert_eq!((&state["server"]["reach"], &state["server"]["hadPhones"]), (&"onlyHere".into(), &false.into()));
+    assert_eq!(state["server"]["reach"], "onlyHere");
     assert_eq!(state["tunnel"]["phase"], "off");
     assert_eq!(state["update"]["phase"], "idle");
 }

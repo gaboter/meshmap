@@ -3,7 +3,7 @@ import { post, wish } from '../lib/api.js'
 import { duration, size } from '../lib/format.js'
 import { change, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
-import { Button, Hint, Link, Metrics, Space, Title, Toggle } from '../ui/controls.js'
+import { Button, Hint, Link, Metrics, Space, Title, Toggle, Words } from '../ui/controls.js'
 import { Invitation } from './link.js'
 import { Tunnel } from './tunnel.js'
 
@@ -23,7 +23,7 @@ const access = () => {
   const { phase } = state.tunnel
   return { off: 'Выключен, подключатся только в этом Wi-Fi', working: 'Включён', broken: 'Прервался', badKey: 'Ключ не подошёл' }[phase] ?? 'Подключаем'
 }
-const AccessRow = () => Link('Доступ по ссылке', access(), () => change({ page: 'tunnel' }))
+const AccessRow = () => Link('Через интернет', access(), () => change({ page: 'tunnel' }))
 const StopButton = () => Button('Остановить сервер', 'close', () => change({ dialog: 'stop' }), { kind: 'danger' })
 
 /** Сервер только что запустился, телефонов ещё не было. */
@@ -32,7 +32,7 @@ const Waiting = () => {
   return [
     Title('Сервер работает'),
     h('div', { class: 'scroll fill' },
-      useful && Hint('Наведите телефон на код. Хватит одного, остальным подключение придёт через Bluetooth.'),
+      useful && Hint('Наведите телефон на код. Хватит одного, остальные получат адрес по Bluetooth.'),
       Invitation(Math.min(innerWidth <= 1500 ? 320 : 368, innerHeight - 400)),
       useful && Hint('Код и ссылка пускают в отряд. Присылайте их только своим.'),
       AccessRow()),
@@ -44,9 +44,8 @@ const Waiting = () => {
 const Working = () => {
   const { server, game } = state
   return [
-    server.linkChanged
-      ? [Title('Ссылка изменилась'), h('p', { class: 'hint' }, 'Пришлите новую одному игроку, остальным она придёт через Bluetooth. В этом Wi-Fi телефоны подключатся сами.')]
-      : Title('Сервер работает', `${game.name}, ${duration(Date.now() - server.startedAt)}`),
+    Title('Сервер работает', `${game.name}, ${duration(Date.now() - server.startedAt)}`),
+    server.linkChanged && Words(h('b', null, 'Ссылка изменилась'), 'Пришлите новую одному игроку, остальным она придёт по Bluetooth. В этом Wi-Fi телефоны подключатся сами.'),
     h('div', { class: 'scroll fill' },
       Invitation(240),
       AccessRow(),
@@ -68,7 +67,7 @@ const Switches = () => [
 
 const Stopped = () => [
   Title('Сервер остановлен'),
-  Hint('Отряд остаётся на связи через Bluetooth. После запуска телефоны подключатся сами.'),
+  Hint('Отряд на связи по Bluetooth. После запуска ссылка может смениться.'),
   Button('Запустить сервер', 'play', () => wish(post('/api/server/start')), { kind: 'main' }),
   Switches(),
   Space(),
@@ -80,7 +79,7 @@ export const StopDialog = () =>
   h('div', { class: 'scrim', key: 'stop', onClick: event => event.target === event.currentTarget && change({ dialog: null }) },
     h('section', { class: 'card dialog' },
       h('h2', null, 'Остановить сервер?'),
-      h('p', null, 'Отряд останется на связи через Bluetooth. Когда сервер запустится снова, телефоны подключатся сами.'),
+      h('p', null, 'Отряд останется на связи по Bluetooth. После запуска ссылка может смениться.'),
       h('div', { class: 'options' },
         Button('Остановить', null, () => {
           change({ dialog: null })

@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use meshmap_engine::{GameSnapshot, PlayerSnapshot, VitalsType};
+use meshmap_engine::{GameSnapshot, PaintType, PlayerSnapshot, VitalsSnapshot};
 use rusqlite::{params, Connection, Result};
 
-use super::connect;
+use super::{connect, paint_to_text};
 use crate::journal::{self, Part};
 
 /// Сравнивает снимки ядра и дописывает в базу то, чего там ещё нет.
@@ -14,12 +14,12 @@ pub struct Recorder {
     known: HashMap<u32, Known>,
 }
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Known {
     callsign: String,
-    color: u8,
+    color: PaintType,
     place_at: Option<u64>,
-    vitals: Option<(u64, u8)>,
+    vitals: Option<(u64, VitalsSnapshot)>,
 }
 
 impl Recorder {
@@ -53,19 +53,20 @@ impl Recorder {
 
     fn save(&mut self, news: &[(&PlayerSnapshot, Known)]) -> Result<()> {
         let game = self.game;
-        let nobody = Known::default();
         let work = self.base.transaction()?;
         for (player, now) in news {
-            let before = self.known.get(&player.id).unwrap_or(&nobody);
-            if (&before.callsign, before.color) != (&now.callsign, now.color) || before == &nobody {
-                work.prepare_cached("INSERT OR REPLACE INTO players (game, player, callsign, color) VALUES (?1, ?2, ?3, ?4)")?
-                    .execute(params![game, player.id, now.callsign, now.color])?;
+            let before = self.known.get(&player.id);
+            if before.is_none_or(|before| (&before.callsign, before.color) != (&now.callsign, now.color)) {
+                work.prepare_cached("INSERT OR REPLACE INTO players (game, player, callsign, paint) VALUES (?1, ?2, ?3, ?4)")?
+                    .execute(params![game, player.id, now.callsign, paint_to_text(now.color)])?;
             }
-            if let (Some((since, vitals)), true) = (now.vitals, before.vitals != now.vitals) {
+            if let (Some((since, vitals)), true) = (&now.vitals, before.is_none_or(|before| before.vitals != now.vitals)) {
                 work.prepare_cached("INSERT OR REPLACE INTO vitals VALUES (?1, ?2, ?3, ?4)")?
-                    .execute(params![game, player.id, since as i64, vitals])?;
+                    .execute(params![game, player.id, *since as i64, vitals.id])?;
+                work.prepare_cached("INSERT OR REPLACE INTO looks VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
+                    .execute(params![game, player.id, vitals.id, vitals.title, vitals.sign, paint_to_text(vitals.paint)])?;
             }
-            if let (Some(at), Some(place), true) = (player.place_at, player.place, before.place_at != now.place_at) {
+            if let (Some(at), Some(place), true) = (player.place_at, player.place, before.is_none_or(|before| before.place_at != now.place_at)) {
                 let heading = player.heading.map(|heading| heading.rem_euclid(360.0).round() as i16);
                 work.prepare_cached("INSERT OR IGNORE INTO points VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?.execute(params![
                     game,
@@ -85,23 +86,18 @@ impl Recorder {
 
 impl From<&PlayerSnapshot> for Known {
     fn from(player: &PlayerSnapshot) -> Self {
-        let vitals = match player.vitals {
-            VitalsType::Alive => 0,
-            VitalsType::Wounded => 1,
-            VitalsType::Dead => 2,
-        };
         Self {
             callsign: player.callsign.clone().unwrap_or_default(),
             color: player.color,
             place_at: player.place_at,
-            vitals: player.vitals_since.map(|since| (since, vitals)),
+            vitals: player.vitals_since.map(|since| (since, player.vitals.clone())),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use meshmap_engine::Place;
+    use meshmap_engine::{standard_vitals, Place};
 
     use super::super::History;
     use super::*;
@@ -109,13 +105,13 @@ mod tests {
     const HOUR: u64 = 3_600_000;
     const DAY: u64 = 24 * HOUR;
 
-    fn player(at: u64, lat: f64, vitals: VitalsType, since: u64) -> PlayerSnapshot {
+    fn player(at: u64, lat: f64, vitals: usize, since: u64) -> PlayerSnapshot {
         PlayerSnapshot {
             id: 7,
             callsign: Some("Док".into()),
-            color: 0,
+            color: PaintType::Ready { number: 0 },
             server: false,
-            vitals,
+            vitals: standard_vitals().nth(vitals).unwrap(),
             vitals_since: Some(since),
             place: Some(Place { lat, lon: 30.0 }),
             heading: None,
@@ -156,12 +152,12 @@ mod tests {
         let mut recorder = Recorder::open(&path).unwrap();
         let start = 20_000 * DAY + 10 * HOUR;
         for (at, vitals, since) in [
-            (start, VitalsType::Alive, start),
-            (start, VitalsType::Alive, start),
-            (start + 5_000, VitalsType::Alive, start),
+            (start, 0, start),
+            (start, 0, start),
+            (start + 5_000, 0, start),
             // Место прежнее, изменилось только состояние.
-            (start + 5_000, VitalsType::Wounded, start + 6_000),
-            (start + DAY, VitalsType::Wounded, start + 6_000),
+            (start + 5_000, 1, start + 6_000),
+            (start + DAY, 1, start + 6_000),
         ] {
             recorder.record(&game(player(at, 60.0 + at as f64 / 1e15, vitals, since)));
         }
@@ -171,13 +167,13 @@ mod tests {
         assert_eq!(days, [20_000 * DAY as i64, 20_001 * DAY as i64]);
 
         let first = history.read(1, days[0], days[1]).unwrap();
-        assert_eq!(first.points(7).iter().map(|point| point.at as u64 - start).collect::<Vec<_>>(), [0, 5_000]);
-        assert_eq!(first.points(7)[0].speed, 125);
-        assert_eq!(first.vitals(7), [(start as i64, 0), (start as i64 + 6_000, 1)]);
+        assert_eq!(first.track(7).points.iter().map(|point| point.at as u64 - start).collect::<Vec<_>>(), [0, 5_000]);
+        assert_eq!(first.track(7).points[0].speed, 125);
+        assert_eq!(first.track(7).vitals, [(start as i64, 0), (start as i64 + 6_000, 1)]);
 
         // Во второй день игрок входит уже раненым.
         let second = history.read(1, days[1], days[1] + DAY as i64).unwrap();
-        assert_eq!((second.points(7).len(), second.vitals(7)), (1, &[(start as i64 + 6_000, 1)][..]));
+        assert_eq!((second.track(7).points.len(), second.track(7).vitals.as_slice()), (1, &[(start as i64 + 6_000, 1)][..]));
 
         drop((recorder, history));
         std::fs::remove_dir_all(folder).unwrap();
@@ -194,12 +190,31 @@ mod tests {
         drop(old);
 
         let mut recorder = Recorder::open(&path).unwrap();
-        for color in [3, 12] {
-            recorder.record(&game(PlayerSnapshot { color, ..player(HOUR, 60.0, VitalsType::Alive, HOUR) }));
+        let own = PaintType::Own { rgb: 0x12_34_56 };
+        for color in [PaintType::Ready { number: 3 }, own] {
+            recorder.record(&game(PlayerSnapshot { color, ..player(HOUR, 60.0, 0, HOUR) }));
         }
         let history = History::open(&path).unwrap();
         let day = history.read(1, 0, DAY as i64).unwrap();
-        assert_eq!((day.color(7), day.color(263)), (12, 7));
+        assert_eq!((day.track(7).color, day.track(263).color), (own, PaintType::Ready { number: 3 }));
+
+        drop((recorder, history));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn own_state_is_kept_with_its_look() {
+        let folder = std::env::temp_dir().join(format!("meshmap-looks-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("history.db");
+        let mut recorder = Recorder::open(&path).unwrap();
+        let rest = |title: &str| VitalsSnapshot { id: 3, title: title.into(), sign: 3, paint: PaintType::Own { rgb: 1 } };
+        for vitals in [rest("Отдых"), rest("Сон")] {
+            recorder.record(&game(PlayerSnapshot { vitals, ..player(HOUR, 60.0, 0, HOUR) }));
+        }
+        let history = History::open(&path).unwrap();
+        let day = history.read(1, 0, DAY as i64).unwrap();
+        assert_eq!((day.track(7).vitals.as_slice(), day.track(7).looks.as_slice()), (&[(HOUR as i64, 3)][..], &[rest("Сон")][..]));
 
         drop((recorder, history));
         std::fs::remove_dir_all(folder).unwrap();

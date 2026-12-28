@@ -1,7 +1,6 @@
 package app.meshmap.feature.maps
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,9 +21,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.meshmap.atlas.FoundPlace
 import app.meshmap.atlas.SearchResult
+import app.meshmap.design.ButtonRowPadding
 import app.meshmap.design.Empty
 import app.meshmap.design.Glyph
-import app.meshmap.design.Icon
+import app.meshmap.design.IconButton
 import app.meshmap.design.ListRow
 import app.meshmap.design.SearchField
 import app.meshmap.design.Radius
@@ -35,32 +35,38 @@ import app.meshmap.design.mapShadow
 import app.meshmap.design.panel
 import app.meshmap.design.scrollbar
 import app.meshmap.map.MapBackButton
-import app.meshmap.map.MapIconButton
 
-/** Результаты под полем поиска или причина, по которой их нет. */
+/** Результаты под полем поиска или причина, по которой их нет. С [onDownload] у каждого места есть ещё и стрелка «Скачать». */
 @Composable
 internal fun FoundPlaces(
     search: Search,
-    modifier: Modifier = Modifier,
     note: (FoundPlace) -> String? = { it.note },
-    glyph: Glyph = Glyph.Forward,
+    onDownload: ((FoundPlace) -> Unit)? = null,
     onPick: (FoundPlace) -> Unit,
 ) {
     val result = (search as? Search.Done)?.result ?: return
     val list = rememberLazyListState()
     val places = (result as? SearchResult.Found)?.places.orEmpty()
-    LazyColumn(modifier.scrollbar(list), list, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    LazyColumn(Modifier.fillMaxWidth().panel().padding(Space.s).scrollbar(list), list, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         items(places) { place ->
-            ListRow(place.title, note = note(place), onClick = { onPick(place) }, trailing = { Icon(glyph) })
+            if (onDownload == null) {
+                ListRow(place.title, note = note(place), onClick = { onPick(place) })
+            } else {
+                ListRow(
+                    place.title, note = note(place), padding = ButtonRowPadding, onClick = { onPick(place) },
+                    trailing = { IconButton(Glyph.Download, "Скачать ${place.title}", { onDownload(place) }) },
+                )
+            }
         }
         if (places.isEmpty()) {
             item {
                 Empty(
                     when (result) {
                         is SearchResult.Found -> "Ничего не нашли"
-                        SearchResult.NoInternet -> "Нет интернета. Без него найдутся только координаты."
-                        SearchResult.Failed -> "Поиск сейчас не отвечает. Попробуйте позже."
+                        SearchResult.NoInternet -> "Нет интернета. Ищите по координатам."
+                        SearchResult.Failed -> "Поиск не отвечает. Попробуйте позже"
                     },
+                    glyph = Glyph.Search,
                 )
             }
         }
@@ -94,12 +100,10 @@ internal fun SearchOverMap(model: MapsViewModel, hint: String, onPick: (FoundPla
             )
         }
         if (search is Search.Done) {
-            Box(Modifier.fillMaxWidth().panel().padding(Space.s)) {
-                FoundPlaces(search) { place ->
-                    query = ""
-                    model.forgetSearch()
-                    onPick(place)
-                }
+            FoundPlaces(search) { place ->
+                query = ""
+                model.forgetSearch()
+                onPick(place)
             }
         }
     }

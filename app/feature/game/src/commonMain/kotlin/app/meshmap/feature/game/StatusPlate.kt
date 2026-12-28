@@ -1,10 +1,12 @@
 package app.meshmap.feature.game
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,9 +27,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size as Extent
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,7 +62,6 @@ import app.meshmap.engine.Game
 import app.meshmap.engine.LinkState
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
-import app.meshmap.engine.Vitals
 import app.meshmap.map.downloadNote
 import app.meshmap.map.mainDownload
 import app.meshmap.map.progress
@@ -72,10 +76,11 @@ import kotlinx.coroutines.flow.StateFlow
 private const val WEAK_GPS_M = 15.0
 
 /**
- * Плашка слева сверху: сколько телефонов рядом, спутников и как связь с сервером.
+ * Плашка связи: сколько телефонов рядом, спутников и как связь с сервером.
  *
- * Раскрывается в список отряда. Если связь или GPS не работают, вверху списка стоит кнопка, как это исправить.
- * Сама раскрывается, только когда сменился код отряда. Пока качается карта, под значками видно, как это идёт.
+ * Раскрывается в список отряда, счётчики при этом остаются на месте. Если связь или GPS не работают, вверху списка
+ * стоит кнопка, как это исправить. Сама раскрывается, только когда сменился код отряда. Пока качается карта, рядом
+ * со счётчиками видно, как это идёт.
  */
 @Composable
 internal fun BoxScope.StatusPlate(
@@ -91,42 +96,70 @@ internal fun BoxScope.StatusPlate(
     onUnit: (Player) -> Unit,
     onScan: () -> Unit,
     onCreate: () -> Unit,
-    landscape: Boolean,
+    room: PlateRoom,
+    screen: Density,
+    twoColumns: Boolean,
+    /** Размер свёрнутой плашки в точках экрана. */
+    onSize: (Extent) -> Unit,
 ) {
     val game = state.game ?: return
-    val fixes = if (open) fixesFor(state) else emptyList()
-    val expanded = open || game.lockedOut
-
     // Нажатие мимо раскрытого списка только закрывает его.
     if (open) Box(Modifier.fillMaxSize().clickable(null, null, onClick = onToggle))
 
-    val twoColumns = landscape && open && !game.solo
-    Column(
-        Modifier.align(Alignment.TopStart)
-            // Не заходит на главные кнопки внизу и на настройки справа.
-            .padding(end = if (landscape) Size.wideButton + Space.m else Size.touch + Space.s, bottom = Size.mainButton + Space.m)
-            .floating().animateContentSize()
-            .then(if (twoColumns) Modifier.fillMaxWidth() else if (expanded || downloads.isNotEmpty()) Modifier.width(297.dp) else Modifier),
-    ) {
-        Counters(state, server, gridSide, onToggle)
-        downloads.mainDownload()?.let { DownloadRow(it, others = downloads.size - 1, onMyMaps) }
-        if (expanded) {
-            val inside = Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp)
-            val troubles: (@Composable () -> Unit)? = if (game.lockedOut || fixes.isNotEmpty()) {
-                { Troubles(game.lockedOut, onScan, fixes, inRow = twoColumns) }
-            } else {
-                null
+    val wide = open || game.lockedOut || downloads.isNotEmpty()
+    val corner = BiasAlignment(if (room.toLeft) 1f else -1f, if (room.up) 1f else -1f)
+    val counters = @Composable { Counters(state, server, gridSide, onToggle, Modifier.onSizeChanged { onSize(it.onScreen(screen)) }) }
+    val download = @Composable { downloads.mainDownload()?.let { DownloadRow(it, others = downloads.size - 1, onMyMaps) } ?: Unit }
+    Box(Modifier.placeOn(screen, room.place), contentAlignment = corner) {
+        Column(
+            Modifier.floating().animateContentSize(tween(OPEN_MS), corner).then(if (wide) Modifier.fillMaxWidth() else Modifier),
+            horizontalAlignment = if (room.toLeft) Alignment.End else Alignment.Start,
+        ) {
+            if (!room.up) {
+                counters()
+                download()
             }
-            if (open && !game.solo) {
-                Squad(game, server, onRetryServer, state.self, onUnit, columns = if (twoColumns) 2 else 1, inside, troubles)
-            } else {
-                Column(inside.verticalScroll(rememberScrollState()), Arrangement.spacedBy(Space.s)) {
-                    troubles?.invoke()
-                    if (open) {
-                        WideButton("Сканировать код отряда", onScan, glyph = Glyph.Code, primary = true, large = true)
-                        WideButton("Создать отряд", onCreate, glyph = Glyph.Plus, large = true)
-                    }
-                }
+            if (open || game.lockedOut) {
+                Opened(state, server, onRetryServer, open, twoColumns, onUnit, onScan, onCreate, Modifier.weight(1f, fill = false))
+            }
+            if (room.up) {
+                download()
+                counters()
+            }
+        }
+    }
+}
+
+/** Всё, что появляется в раскрытой плашке. */
+@Composable
+private fun Opened(
+    state: GameState,
+    server: StateFlow<ServerStatus?>,
+    onRetryServer: () -> Unit,
+    /** Раскрыл игрок. Иначе плашка раскрылась сама, чтобы показать сообщение. */
+    byPlayer: Boolean,
+    twoColumns: Boolean,
+    onUnit: (Player) -> Unit,
+    onScan: () -> Unit,
+    onCreate: () -> Unit,
+    modifier: Modifier,
+) {
+    val game = state.game ?: return
+    val fixes = if (byPlayer) fixesFor(state) else emptyList()
+    val troubles: (@Composable () -> Unit)? = if (game.lockedOut || fixes.isNotEmpty()) {
+        { Troubles(game.lockedOut, onScan, fixes, inRow = twoColumns) }
+    } else {
+        null
+    }
+    val inside = modifier.padding(Space.xs)
+    if (byPlayer && !game.solo) {
+        Squad(game, server, onRetryServer, state.self, onUnit, columns = if (twoColumns) 2 else 1, inside, troubles)
+    } else {
+        Column(inside.verticalScroll(rememberScrollState()), Arrangement.spacedBy(Space.xs)) {
+            troubles?.invoke()
+            if (byPlayer) {
+                WideButton("Сканировать код", onScan, glyph = Glyph.Code, primary = true, large = true)
+                WideButton("Создать отряд", onCreate, glyph = Glyph.Plus, large = true)
             }
         }
     }
@@ -134,7 +167,7 @@ internal fun BoxScope.StatusPlate(
 
 @Composable
 private fun DownloadRow(map: IncomingMap, others: Int, onClick: () -> Unit) {
-    Box(Modifier.padding(start = 7.dp, end = 7.dp, bottom = 7.dp).control(onClick)) {
+    Box(Modifier.padding(Space.xs).control(onClick)) {
         Column(Modifier.fillMaxWidth().padding(start = Space.m, top = Space.s, end = Space.m, bottom = Space.m)) {
             Label(if (others > 0) "${map.name} и ещё $others" else map.name, style = MeshmapTheme.type.strong)
             Label(map.downloadNote.orEmpty(), style = MeshmapTheme.type.caption, color = MeshmapTheme.colors.textSecondary)
@@ -146,10 +179,10 @@ private fun DownloadRow(map: IncomingMap, others: Int, onClick: () -> Unit) {
 /** Что мешает игре и как это исправить. На невысоком экране листается вместе со списком. */
 @Composable
 private fun Troubles(lockedOut: Boolean, onScan: () -> Unit, fixes: List<Fix>, inRow: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         if (lockedOut) LockedOut(onScan)
         if (inRow) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) { fixes.forEach { FixButton(it, Modifier.weight(1f)) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) { fixes.forEach { FixButton(it, Modifier.weight(1f)) } }
         } else {
             fixes.forEach { FixButton(it) }
         }
@@ -193,7 +226,7 @@ private fun LockedOut(onScan: () -> Unit) {
 }
 
 @Composable
-private fun Counters(state: GameState, server: StateFlow<ServerStatus?>, gridSide: Int?, onToggle: () -> Unit) {
+internal fun Counters(state: GameState, server: StateFlow<ServerStatus?>, gridSide: Int?, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val links = state.game?.others.orEmpty().mapNotNull { it.link }
     val (linkSign, linkCount) = when {
         state.game?.solo == true -> Sign.LinkNone to 0
@@ -209,7 +242,7 @@ private fun Counters(state: GameState, server: StateFlow<ServerStatus?>, gridSid
     }
     // При крупном интерфейсе всё в одну строку не помещается.
     FlowRow(
-        Modifier.clickable(onClick = onToggle).heightIn(min = 40.dp).padding(horizontal = Space.s, vertical = Space.xs)
+        modifier.clickable(onClick = onToggle).heightIn(min = 40.dp).padding(horizontal = Space.s, vertical = Space.xs)
             .semantics { contentDescription = "Телефонов рядом: ${linkCount ?: 0}, спутников: ${satellites ?: 0}" },
         horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
@@ -267,8 +300,8 @@ private fun Squad(
     LazyVerticalGrid(
         GridCells.Fixed(columns),
         modifier,
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         if (top != null) item(span = { GridItemSpan(maxLineSpan) }) { top() }
         game.server?.let { item(key = it.card.id, span = { GridItemSpan(maxLineSpan) }) { NearbyServer(it.card.name, server, onRetryServer) } }
@@ -300,7 +333,10 @@ internal fun SquadRow(player: Player, distance: Double?, captain: Boolean, onCli
     leading = { UnitIcon(player) },
     title = { SquadName(player, captain) },
     distance = distance,
-    trailing = { Box(Modifier.size(Size.iconLarge)) { player.link?.let { Icon(Sign.of(it)) } } },
+    trailing = {
+        if (player.place == null) NoPlaceIcon()
+        Box(Modifier.size(Size.iconLarge)) { player.link?.let { Icon(Sign.of(it)) } }
+    },
 )
 
 @Composable
@@ -313,10 +349,14 @@ private fun SquadName(player: Player, captain: Boolean) {
 @Composable
 internal fun UnitIcon(player: Player, size: Dp = Size.iconLarge) {
     val now by rememberClock()
-    if (player.vitals == Vitals.Alive) AllyIcon(player.paint, hollow = player.isOld(now), size) else VitalsIcon(player.vitals, size)
+    if (player.vitals.isAlive) AllyIcon(player.color, hollow = player.isOld(now), size) else VitalsIcon(player.vitals, size)
 }
 
-/** Знак, название и расстояние. */
+/** Телефон бойца не знает, где он. */
+@Composable
+internal fun NoPlaceIcon() = Icon(Sign.GpsOff, Size.icon, Modifier.semantics { contentDescription = "Место неизвестно" })
+
+/** Знак, название и расстояние. В узкой строке расстояние стоит под названием, чтобы позывной было видно. */
 @Composable
 internal fun NearbyRow(
     onClick: (() -> Unit)?,
@@ -326,19 +366,25 @@ internal fun NearbyRow(
     trailing: @Composable () -> Unit = {},
 ) {
     val base = if (onClick != null) Modifier.control(onClick) else Modifier.raised()
-    Row(
-        base.fillMaxWidth().height(ROW).padding(horizontal = Space.s),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading()
-        Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically, title)
-        if (distance != null) Label(formatDistance(distance), style = MeshmapTheme.type.strong)
-        trailing()
+    BoxWithConstraints(base.fillMaxWidth().height(ROW).padding(start = Space.s, end = Space.m)) {
+        val narrow = maxWidth < NARROW
+        Row(Modifier.fillMaxSize(), Arrangement.spacedBy(Space.m), Alignment.CenterVertically) {
+            leading()
+            Column(Modifier.weight(1f)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, content = title)
+                if (narrow && distance != null) {
+                    Label(formatDistance(distance), style = MeshmapTheme.type.caption, color = MeshmapTheme.colors.textSecondary)
+                }
+            }
+            if (!narrow && distance != null) Label(formatDistance(distance), style = MeshmapTheme.type.strong)
+            trailing()
+        }
     }
 }
 
 private val ROW = 48.dp
+private val NARROW = 200.dp
+private const val OPEN_MS = 200
 
 /** Профиль с позывным мог ещё не дойти. */
 internal val Player.name: String get() = callsign?.takeIf { it.isNotBlank() } ?: "Без позывного"

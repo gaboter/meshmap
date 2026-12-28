@@ -15,17 +15,17 @@ public fun LinkDialog(request: LinkRequest?, onConfirm: () -> Unit, onRetry: (St
             onDismiss = onDismiss,
         )
         is LinkRequest.Connect -> Dialog(
-            title = "Подключить отряд к «${request.server}»?",
+            title = "Подключить сервер «${request.server}»?",
             text = when (val old = request.instead) {
-                null -> "Компьютер увидит карту, игроков и метки. Остальным подключение придёт через Bluetooth."
-                else -> "Он заменит сервер «$old» у всего отряда. Новый компьютер увидит карту, игроков и метки."
+                null -> "Компьютер увидит карту, игроков и метки. Остальные получат адрес по Bluetooth."
+                else -> "Он заменит «$old» у всего отряда. Новый компьютер увидит карту, игроков и метки."
             },
             confirm = if (request.instead == null) "Подключить" else "Заменить",
             onConfirm = onConfirm,
             onDismiss = onDismiss,
         )
         is LinkRequest.Failed -> if (request.problem == LinkProblem.NoAnswer) {
-            Dialog(request.problem.title, request.problem.advice, "Попробовать ещё раз", { onRetry(request.code) }, onDismiss)
+            Dialog(request.problem.title, request.problem.advice, "Повторить", { onRetry(request.code) }, onDismiss)
         } else {
             Dialog(request.problem.title, request.problem.advice, "Понятно", onDismiss, onDismiss, dismiss = null)
         }
@@ -49,6 +49,6 @@ internal val LinkProblem.advice: String
         LinkProblem.NoServer -> "Нужен код или ссылка из meshmap на компьютере, а не код отряда с телефона."
         LinkProblem.OtherSquad -> "Подключить можно компьютер своего отряда или тот, где отряда ещё нет. Чтобы войти в другой отряд, сначала выйдите из своего."
         LinkProblem.GameEnded -> "Попросите новый код или ссылку."
-        LinkProblem.LonelyComputer -> "Отряда на нём ещё нет. Создайте отряд на телефоне, потом подключите компьютер в настройках: «Сервер»."
+        LinkProblem.LonelyComputer -> "Отряда на нём ещё нет. Создайте отряд на телефоне, потом подключите компьютер в разделе «Отряд»."
         LinkProblem.NoAnswer -> "Проверьте, что meshmap на компьютере открыт и у телефона есть Wi-Fi или интернет."
     }

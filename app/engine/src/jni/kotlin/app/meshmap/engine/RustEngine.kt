@@ -25,7 +25,7 @@ public class RustEngine(database: File, private val steadyTime: () -> Long) : Me
     override fun snapshot(): Snapshot =
         json.decodeFromString(NativeCore.snapshot(handle, unixTime(), steadyTime()))
 
-    override fun track(id: Long): List<TrackPoint> = json.decodeFromString(ask(Query.Track(id)))
+    override fun track(id: Long): Track = json.decodeFromString(ask(Query.Track(id)))
 
     override fun picture(id: String): ByteArray? =
         json.decodeFromString<String?>(ask(Query.Picture(id)))?.let(Base64.getDecoder()::decode)

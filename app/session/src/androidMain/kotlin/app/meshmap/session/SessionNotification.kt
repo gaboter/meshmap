@@ -34,15 +34,13 @@ internal class SessionNotification(private val context: Context) {
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_session)
             .setContentTitle(notice?.title?.ifBlank { null } ?: channel)
-            .setContentIntent(open(null))
+            .setContentIntent(open())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
         if (notice != null) {
             builder.setContentText(notice.text).setStyle(NotificationCompat.BigTextStyle().bigText(notice.details))
-            notice.vitals?.let { now ->
-                Vitals.entries.filter { it != now && (it != Vitals.Wounded || now != Vitals.Dead) }.forEach { builder.addAction(button(it)) }
-            }
+            notice.buttons.forEach { builder.addAction(button(it)) }
             builder.addAction(quit())
         }
         return builder.build()
@@ -50,26 +48,19 @@ internal class SessionNotification(private val context: Context) {
 
     fun show(notice: Notice) = manager.notify(ID, build(notice))
 
-    private fun button(vitals: Vitals): NotificationCompat.Action {
-        val title = when (vitals) {
-            Vitals.Alive -> R.string.session_alive
-            Vitals.Wounded -> R.string.session_wounded
-            Vitals.Dead -> R.string.session_dead
-        }
-        return action(title, vitals.ordinal, Intent(VITALS_ACTION).putExtra(VITALS, vitals.name))
-    }
+    private fun button(vitals: Vitals) = action(vitals.title, vitals.id, Intent(VITALS_ACTION).putExtra(VITALS, vitals.id))
 
     /** Телефон выходит из сети, игрок остаётся в отряде. */
-    private fun quit() = action(R.string.session_quit, 0, Intent(QUIT_ACTION))
+    private fun quit() = action(context.getString(R.string.session_quit), 0, Intent(QUIT_ACTION))
 
     /** Случайное нажатие через карман ничего не меняет: сначала телефон надо разблокировать. */
-    private fun action(title: Int, code: Int, intent: Intent): NotificationCompat.Action {
+    private fun action(title: String, code: Int, intent: Intent): NotificationCompat.Action {
         val pending = PendingIntent.getBroadcast(context, code, intent.setPackage(context.packageName), FLAGS)
-        return NotificationCompat.Action.Builder(0, context.getString(title), pending).setAuthenticationRequired(true).build()
+        return NotificationCompat.Action.Builder(0, title, pending).setAuthenticationRequired(true).build()
     }
 
-    private fun open(page: NotificationPage?): PendingIntent? = NotificationPage.intent(context, page)
-        ?.let { PendingIntent.getActivity(context, page?.ordinal ?: NotificationPage.entries.size, it, FLAGS) }
+    private fun open(): PendingIntent? =
+        NotificationPage.intent(context, null)?.let { PendingIntent.getActivity(context, 0, it, FLAGS) }
 
     companion object {
         const val ID = 1
