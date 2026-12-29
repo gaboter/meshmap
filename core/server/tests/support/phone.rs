@@ -59,7 +59,7 @@ impl Phone {
 
     pub fn walk(&mut self, lat: f64, lon: f64, heading: Option<f64>) {
         let speed = if heading.is_some() { 1.4 } else { 0.0 };
-        self.event(Event::Fix(Fix { lat, lon, heading, speed, accuracy: 5.0, gps_time_ms: None }));
+        self.event(Event::Fix(Fix { lat, lon, heading, course: heading, speed, accuracy: 5.0, gps_time_ms: None }));
     }
 
     pub fn seal(&self) -> Seal {

@@ -28,6 +28,7 @@ import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.iconOffset
+import org.maplibre.android.style.layers.PropertyFactory.iconOpacity
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
@@ -53,6 +54,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private val rings = source(SELECTION)
     private val markers = source(MARKERS)
     private val units = source(UNITS)
+    private val me = source(ME)
     private val groups = source(GROUPS)
     private val drawings = DrawingLayers(style, colors, below = TRAILS)
 
@@ -61,6 +63,9 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
     private var images: MapImages? = null
     private var shown = MapScene()
     private var labels = emptyMap<Long, LabelPlace>()
+
+    private val turns = Turns()
+    private var myHeading: Double? = null
 
     init {
         // Бойцы сдвигаются каждую секунду, и на каждый сдвиг карта ещё треть секунды рисовала бы плавное появление значков.
@@ -76,12 +81,12 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         style.addLayer(signs(SELECTION))
         LabelSide.entries.forEach { side -> style.addLayer(labels(side)) }
         style.addLayer(signs(MARKERS))
-        style.addLayer(drops(UNITS, mine = false))
+        style.addLayer(drops(UNITS))
         // Капли поворачиваются вместе с картой, а знаки состояния стоят ровно, поэтому слой у них свой.
         style.addLayer(signs(VITALS, UNITS).withFilter(has(VITALS)).withProperties(iconImage(get(VITALS))))
         style.addLayer(signs(GROUPS))
-        // Я поверх всех: внутри одного слоя карта сама решает, кто выше.
-        style.addLayer(drops(ME, mine = true))
+        // Я поверх всех: внутри одного слоя карта сама решает, кто выше. И поворачиваюсь я чаще остальных.
+        style.addLayer(drops(ME).apply { iconOpacityTransition = TransitionOptions(0, 0) })
     }
 
     fun show(scene: MapScene, images: MapImages) {
@@ -91,11 +96,33 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         if (scene.selection != shown.selection) rings.setGeoJson(collection(listOfNotNull(scene.selection).map { feature(it, RING) }))
         if (scene.markers != shown.markers) markers.setGeoJson(collection(scene.markers.map { feature(it.place, it.icon.key) }))
         if (scene.groups != shown.groups) groups.setGeoJson(collection(scene.groups.map { feature(it.place, it.key) }))
-        val moved = scene.units != shown.units
+        val (mine, others) = scene.units.partition { it.isMe }
+        val iMoved = mine != shown.units.filter { it.isMe }
+        val othersMoved = others != shown.units.filterNot { it.isMe }
         this.images = images
         shown = scene
-        if (moved) showUnits()
+        if (iMoved) showMe()
+        if (othersMoved) {
+            if (others.size > MAX_SMOOTH) turns.jump(others.headings()) else turns.aim(others.headings())
+            showUnits()
+        }
     }
+
+    /** Доводит бойцов до направлений, которые пришли с последними сообщениями. */
+    suspend fun turnOthers() = turns.run(::showUnits)
+
+    /** Где меня рисовать, решает экран: пока карта едет за мной, я стою поверх неё, и здесь меня не видно. */
+    fun hideMe(hidden: Boolean) {
+        style.getLayer(ME)?.setProperties(iconOpacity(if (hidden) 0f else 1f))
+    }
+
+    /** [degrees]: куда я смотрю сейчас. Приходит само, а не вместе со сценой. */
+    fun turnMe(degrees: Double?) {
+        myHeading = degrees
+        showMe()
+    }
+
+    private fun List<MapUnit>.headings() = mapNotNull { unit -> unit.heading?.let { unit.id to it } }.toMap()
 
     fun fadeDrawings(opacities: Map<Drawing, Float>) = drawings.fade(opacities)
 
@@ -152,7 +179,9 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
 
     private fun named(key: String) = "$theme/$key"
 
-    private fun showUnits() = units.setGeoJson(collection(shown.units.map(::unitFeature)))
+    private fun showUnits() = units.setGeoJson(collection(shown.units.filterNot { it.isMe }.map { unitFeature(it, turns[it.id]) }))
+
+    private fun showMe() = me.setGeoJson(collection(shown.units.filter { it.isMe }.map { unitFeature(it, myHeading ?: it.heading) }))
 
     private fun showTrails(all: List<MapTrail>) {
         trails.setGeoJson(
@@ -167,9 +196,8 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         )
     }
 
-    private fun unitFeature(unit: MapUnit): Feature = feature(unit.place, unit.key).apply {
-        addBooleanProperty(ME, unit.isMe)
-        addNumberProperty(HEADING, unit.heading ?: 0.0)
+    private fun unitFeature(unit: MapUnit, heading: Double?): Feature = feature(unit.place, unit.key).apply {
+        addNumberProperty(HEADING, heading ?: 0.0)
         unit.badge?.let { addStringProperty(VITALS, named(it.key)) }
         unit.label?.let { addStringProperty(LABEL, named(it.key)) }
         labels[unit.id]?.let {
@@ -186,7 +214,7 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         iconIgnorePlacement(true),
     )
 
-    private fun drops(id: String, mine: Boolean) = signs(id, UNITS).withFilter(eq(get(ME), literal(mine))).withProperties(
+    private fun drops(id: String) = signs(id).withProperties(
         iconRotate(get(HEADING)),
         iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
     )
@@ -248,5 +276,8 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         const val RING = "ring"
 
         const val TOUCH_RADIUS_DP = 32
+
+        /** Больше бойцов поворачиваем сразу: каждый шаг плавного поворота заново отдаёт карте их всех. */
+        const val MAX_SMOOTH = 40
     }
 }

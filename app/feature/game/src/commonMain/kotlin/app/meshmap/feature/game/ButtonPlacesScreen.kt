@@ -95,7 +95,7 @@ private fun BoxScope.Buttons(work: Rearranging, model: GameViewModel, state: Gam
             } else {
                 ControlButton(control, state, model.camera, onVitals = {}, onSettings = {}, Modifier.fillMaxSize())
             }
-            Frame(taken, round = control == MapControl.ZoomIn || control == MapControl.ZoomOut, Modifier.fillMaxSize().movable(work, control))
+            Frame(taken, round = control.isRound, Modifier.fillMaxSize().movable(work, control))
         }
     }
     work.pulled.magnet?.takeIf { work.taken != null }?.let { Magnet(it) }

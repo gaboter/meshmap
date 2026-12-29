@@ -17,7 +17,7 @@ private const val MAX_SILENCE_MS = 30_000L
 internal fun Game.ahead(now: Long): Game = copy(players = players.map { if (it.id == me) it else it.ahead(now) })
 
 private fun Player.ahead(now: Long): Player {
-    val course = heading ?: return this
+    val course = course ?: return this
     val silence = (now - (placeAt ?: return this)).coerceAtLeast(0)
     if (speed == 0.0 || silence > FRESH_MS) return this
     return copy(place = place?.shifted(course, speed * silence.coerceAtMost(MAX_SILENCE_MS) / 1000))

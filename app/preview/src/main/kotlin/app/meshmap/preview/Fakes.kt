@@ -72,7 +72,7 @@ class FakeSession(
     snapshot: Snapshot,
     radio: RadioStatus = RadioStatus.Ready,
     gps: GpsStatus = GpsStatus.Found(satellites = 14, accuracy = 5.0),
-    self: SelfPlace? = SelfPlace(HOME, 5.0, course = 40.0, live = true),
+    self: SelfPlace? = SelfPlace(HOME, 5.0, live = true),
     server: ServerStatus? = null,
 ) : GameSession {
     override val snapshot: StateFlow<Snapshot?> = MutableStateFlow(snapshot)
@@ -81,8 +81,8 @@ class FakeSession(
     override val self: StateFlow<SelfPlace?> = MutableStateFlow(self)
     override val heading = MutableStateFlow<Double?>(40.0)
 
-    /** Просил ли экран включить компас. */
-    var compass = false
+    /** Сказал ли экран, что на карту смотрят. */
+    var watched = false
         private set
 
     override val server: StateFlow<ServerStatus?> = MutableStateFlow(server)
@@ -93,8 +93,8 @@ class FakeSession(
     override suspend fun connectServer(link: String): ServerRefusal? = null
     override fun retryServer() = Unit
     override fun turnOff() = Unit
-    override fun setCompassEnabled(enabled: Boolean) {
-        compass = enabled
+    override fun setWatched(watched: Boolean) {
+        this.watched = watched
     }
 
     override fun refreshDevices() = Unit

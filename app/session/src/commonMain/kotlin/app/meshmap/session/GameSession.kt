@@ -49,8 +49,8 @@ public interface GameSession {
     /** Закрывает приложение вместе с Bluetooth, GPS и сервером. Отряд откроется снова при следующем запуске. */
     public fun turnOff()
 
-    /** Компас нужен, только пока карта поворачивается за взглядом. */
-    public fun setCompassEnabled(enabled: Boolean)
+    /** На карту смотрят: телефон перед лицом. */
+    public fun setWatched(watched: Boolean)
 
     /** Игрок вернулся в приложение и мог что-то включить или разрешить. */
     public fun refreshDevices()
@@ -72,8 +72,6 @@ public enum class ServerRefusal {
 public data class SelfPlace(
     val place: Place,
     val accuracy: Double,
-    /** Куда я иду, градусы от севера. Туда смотрит нос моей капли. `null`, пока я никуда не шёл. */
-    val course: Double?,
     /** GPS сейчас работает. Иначе это последнее известное место. */
     val live: Boolean,
 )

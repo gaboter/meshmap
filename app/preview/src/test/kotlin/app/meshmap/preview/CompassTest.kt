@@ -21,19 +21,16 @@ import kotlinx.coroutines.swing.Swing
 class CompassTest {
 
     @Test
-    fun runsOnlyWhileMapTurns() = onGameScreen { session, camera, draw ->
-        draw()
-        assertFalse(session.compass, "север сверху")
-        camera.nextFollow()
-        draw()
-        assertTrue(session.compass, "карта поворачивается за взглядом")
-        camera.nextFollow()
-        draw()
-        assertFalse(session.compass, "снова север сверху")
+    fun knowsWhenTheMapIsWatched() {
+        val session = onGameScreen { session, _, draw ->
+            draw()
+            assertTrue(session.watched, "карта на экране")
+        }
+        assertFalse(session.watched, "карту закрыли")
     }
 
     @Test
-    fun doesNotRedrawTheScreen() = onGameScreen { session, camera, draw ->
+    fun doesNotRedrawTheScreen(): Unit = onGameScreen { session, camera, draw ->
         camera.nextFollow()
         draw()
         val redrawn = (1..20).count {
@@ -43,7 +40,7 @@ class CompassTest {
         }
         // Один кадр могут попросить часы, они идут раз в секунду.
         assertTrue(redrawn <= 1, "кадров из-за компаса: $redrawn")
-    }
+    }.let {}
 
     private class Draw(private val scene: ImageComposeScene) {
         private var time = 0L
@@ -57,7 +54,7 @@ class CompassTest {
         fun isNeeded(): Boolean = scene.hasInvalidations().also { if (it) scene.render(time) }
     }
 
-    private fun onGameScreen(check: suspend (FakeSession, MapCamera, Draw) -> Unit) = runBlocking(Dispatchers.Swing) {
+    private fun onGameScreen(check: suspend (FakeSession, MapCamera, Draw) -> Unit): FakeSession = runBlocking(Dispatchers.Swing) {
         val session = FakeSession(snapshot(game))
         val camera = MapCamera()
         val model = game(session, camera = camera)
@@ -71,6 +68,7 @@ class CompassTest {
         } finally {
             scene.close()
         }
+        session
     }
 
     private companion object {

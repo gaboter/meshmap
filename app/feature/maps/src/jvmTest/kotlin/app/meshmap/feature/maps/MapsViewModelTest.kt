@@ -217,7 +217,7 @@ private object QuietSession : GameSession {
     override val snapshot = MutableStateFlow<Snapshot?>(null)
     override val radio = MutableStateFlow(RadioStatus.Ready)
     override val gps = MutableStateFlow<GpsStatus>(GpsStatus.Off)
-    override val self = MutableStateFlow<SelfPlace?>(SelfPlace(Place(0.0, 0.0), 5.0, course = null, live = true))
+    override val self = MutableStateFlow<SelfPlace?>(SelfPlace(Place(0.0, 0.0), 5.0, live = true))
     override val heading = MutableStateFlow<Double?>(null)
     override val server = MutableStateFlow<ServerStatus?>(null)
     override suspend fun request(command: Event.Command): Refusal? = null
@@ -227,6 +227,6 @@ private object QuietSession : GameSession {
     override suspend fun connectServer(link: String): ServerRefusal? = null
     override fun retryServer() = Unit
     override fun turnOff() = Unit
-    override fun setCompassEnabled(enabled: Boolean) = Unit
+    override fun setWatched(watched: Boolean) = Unit
     override fun refreshDevices() = Unit
 }

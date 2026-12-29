@@ -6,7 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import app.meshmap.engine.Place
 import kotlinx.coroutines.flow.StateFlow
 
-/** Куда вести карту, пока включено слежение. За [heading] она следит сама и только в [Follow.Heading]. */
+/** Где я и куда смотрю. За [heading] карта следит сама: он меняется десятки раз в секунду, и остальному экрану это знать незачем. */
 public data class MapSelf(val place: Place, val heading: StateFlow<Double?>)
 
 /**

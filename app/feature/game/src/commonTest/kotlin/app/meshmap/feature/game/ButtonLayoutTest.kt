@@ -22,6 +22,7 @@ class ButtonLayoutTest {
 
     private fun Map<MapControl, Rect>.corner(control: MapControl) = getValue(control).topLeft
     private fun state(id: Int) = MapControl.State(id)
+    private val zoomGroup = listOf(MapControl.ZoomIn, MapControl.ZoomOut, MapControl.North)
 
     /** Числа из макета «Расположение кнопок». */
     @Test
@@ -31,13 +32,16 @@ class ButtonLayoutTest {
         assertEquals(Offset(288f, 42f), tall.corner(MapControl.Settings))
         assertEquals(listOf(8f, 96f, 184f), (0..2).map { tall.corner(state(it)).x })
         assertEquals(Offset(272f, 700f), tall.corner(MapControl.Follow))
+        assertEquals(listOf(351f, 411f, 471f), zoomGroup.map { tall.corner(it).y })
+        assertEquals(setOf(304f), zoomGroup.map { tall.corner(it).x }.toSet())
 
         val wide = places(set(), sideways)
         assertEquals(Offset(712f, 8f), wide.corner(MapControl.Follow))
         assertEquals(listOf(272f, 184f, 96f), (0..2).map { wide.corner(state(it)).y })
         assertEquals(Offset(8f, 272f), wide.corner(MapControl.Settings))
-        assertEquals(Offset(344f, 296f), wide.corner(MapControl.ZoomOut))
-        assertEquals(Offset(408f, 296f), wide.corner(MapControl.ZoomIn))
+        assertEquals(Offset(346f, 296f), wide.corner(MapControl.ZoomOut))
+        assertEquals(Offset(406f, 296f), wide.corner(MapControl.ZoomIn))
+        assertEquals(Offset(466f, 296f), wide.corner(MapControl.North))
     }
 
     /** Макеты «Карта · Кнопки состояния: много». */
@@ -69,7 +73,7 @@ class ButtonLayoutTest {
     @Test
     fun opened_plate_stops_before_the_buttons() {
         fun room(places: Map<MapControl, Rect>, area: Rect) =
-            plateRoom(places.getValue(MapControl.Plate), (places - MapControl.Plate - MapControl.ZoomIn - MapControl.ZoomOut).values, area)
+            plateRoom(places.getValue(MapControl.Plate), places.filterKeys { it != MapControl.Plate && !it.isRound }.values, area)
 
         val usual = room(places(set(), upright), upright)
         assertEquals(Rect(8f, 42f, 280f, 692f), usual.place)

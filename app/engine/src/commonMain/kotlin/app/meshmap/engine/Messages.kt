@@ -63,8 +63,10 @@ public sealed interface Event {
     public data class Fix(
         val lat: Double,
         val lon: Double,
-        /** Куда я иду. `null`: пока никуда не шёл. */
+        /** Куда я смотрю. `null`: пока неизвестно. */
         val heading: Double?,
+        /** Куда я иду. `null`: пока никуда не шёл. */
+        val course: Double?,
         val speed: Double,
         val accuracy: Double,
         val gpsTimeMs: Long?,

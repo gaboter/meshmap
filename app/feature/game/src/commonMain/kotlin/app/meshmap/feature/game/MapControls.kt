@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size as Extent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
@@ -31,6 +32,7 @@ import app.meshmap.design.Glyph
 import app.meshmap.design.Icon
 import app.meshmap.design.MeshmapTheme
 import app.meshmap.design.Notice
+import app.meshmap.design.Sign
 import app.meshmap.design.Size
 import app.meshmap.design.VitalsIcon
 import app.meshmap.design.isLandscape
@@ -74,7 +76,7 @@ internal fun MapControls(
         }
         if (!sheetOpen) {
             (places - MapControl.Plate).forEach { (control, place) ->
-                ControlButton(control, state, camera, onVitals, onSettings, Modifier.place(place))
+                if (control != MapControl.North || camera.turned) ControlButton(control, state, camera, onVitals, onSettings, Modifier.place(place))
             }
             MapCredit(state.settings.background, Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
             if (message != null) {
@@ -138,7 +140,7 @@ internal val GameState.platePrediction: Extent get() = Extent(90f, 40f) * (setti
 
 internal fun IntSize.onScreen(screen: Density) = Extent(width / screen.density, height / screen.density)
 
-/** Раскрытая плашка обходит эти кнопки, а «+» и «−» закрывает. */
+/** Раскрытая плашка обходит эти кнопки, а «+», «−» и север закрывает. */
 private val MapControl.isMain get() = this is MapControl.State || this == MapControl.Follow || this == MapControl.Settings
 
 @Composable
@@ -159,6 +161,9 @@ internal fun ControlButton(
             Icon(glyph, Size.iconMain, if (camera.follow == Follow.Off) colors.text else colors.accent)
         }
         MapControl.Settings -> FloatingButton("Настройки", onSettings, modifier) { Icon(Glyph.Settings, Size.iconMain * scale) }
+        MapControl.North -> RoundButton("Север вверх", camera::turnNorth, modifier) {
+            Box(Modifier.graphicsLayer { rotationZ = -(camera.view?.bearing ?: 0.0).toFloat() }) { Icon(Sign.North, Size.icon * scale) }
+        }
         MapControl.ZoomIn -> RoundButton("Ближе", camera::zoomIn, modifier) { Icon(Glyph.Plus, Size.icon * scale) }
         MapControl.ZoomOut -> RoundButton("Дальше", camera::zoomOut, modifier) { Icon(Glyph.Minus, Size.icon * scale) }
         is MapControl.State -> state.buttons.find { it.id == control.id }?.let { vitals ->

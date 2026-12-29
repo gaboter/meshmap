@@ -64,7 +64,7 @@ class DebugReceiver : BroadcastReceiver(), KoinComponent {
             (navigator as GpsNavigator).run {
                 state.value = GpsState.Found(satellites = 0, event.accuracy)
                 heading.value = event.heading
-                fix.value = GpsFix(event.lat, event.lon, event.accuracy, event.speed, course = null, System.currentTimeMillis())
+                fix.value = GpsFix(event.lat, event.lon, event.accuracy, event.speed, event.course, System.currentTimeMillis())
             }
             null
         }

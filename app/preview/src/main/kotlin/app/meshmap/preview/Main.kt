@@ -137,7 +137,7 @@ private fun places(name: String, landscape: Boolean, drag: Pair<Offset, Offset>?
     return Shot(name, scale = scale, drag = drag) { ButtonPlacesScreen(model, landscape, nothing) }
 }
 
-private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, course = 40.0, live = false)
+private val lost = SelfPlace(checkNotNull(game.self?.place), 5.0, live = false)
 
 /** Всё выключено, а место на карте последнее известное. */
 private fun off(game: Game = app.meshmap.preview.game) = FakeSession(snapshot(game), RadioStatus.Off, GpsStatus.Off, self = lost)

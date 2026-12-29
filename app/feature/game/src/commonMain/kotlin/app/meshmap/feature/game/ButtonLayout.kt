@@ -20,6 +20,7 @@ internal sealed interface MapControl {
     data object Plate : MapControl { override val key = "plate" }
     data object Follow : MapControl { override val key = "follow" }
     data object Settings : MapControl { override val key = "settings" }
+    data object North : MapControl { override val key = "north" }
     data object ZoomIn : MapControl { override val key = "zoom_in" }
     data object ZoomOut : MapControl { override val key = "zoom_out" }
 
@@ -31,6 +32,8 @@ internal sealed interface MapControl {
         fun isState(key: String) = key.startsWith(STATE)
     }
 }
+
+internal val MapControl.isRound get() = this == MapControl.North || this == MapControl.ZoomIn || this == MapControl.ZoomOut
 
 /** Кнопка на своём обычном месте. */
 internal class Placed(val control: MapControl, val usual: Rect)
@@ -46,7 +49,7 @@ internal data class ControlSet(
     val scale: Float,
 )
 
-/** Обычные места. [area]: экран без выреза камеры. */
+/** Обычные места. [area]: экран без выреза камеры. Место кнопки севера занято, даже пока её не видно: иначе с её появлением сдвинулись бы другие. */
 internal fun usualPlaces(set: ControlSet, area: Rect, landscape: Boolean): List<Placed> = buildList {
     val top = area.top + if (landscape) GAP else TOP_MARGIN
     val left = area.left + GAP
@@ -64,11 +67,13 @@ internal fun usualPlaces(set: ControlSet, area: Rect, landscape: Boolean): List<
         }
         val settings = main * set.scale
         put(MapControl.Settings, left, bottom - settings.height, settings)
+        val y = area.bottom - ZOOM_BOTTOM - round.height
+        val zoomIn = area.center.x + ZOOM_GAP / 2
         if (set.zoom) {
-            val y = area.bottom - ZOOM_GAP - round.height
             put(MapControl.ZoomOut, area.center.x - ZOOM_GAP / 2 - round.width, y, round)
-            put(MapControl.ZoomIn, area.center.x + ZOOM_GAP / 2, y, round)
+            put(MapControl.ZoomIn, zoomIn, y, round)
         }
+        put(MapControl.North, zoomIn + round.width + ZOOM_GAP, y, round)
     } else {
         val bottom = area.bottom - BOTTOM_MARGIN
         put(MapControl.Follow, right - MAIN, bottom - MAIN, main)
@@ -77,11 +82,13 @@ internal fun usualPlaces(set: ControlSet, area: Rect, landscape: Boolean): List<
         }
         val settings = Size(SETTINGS, SETTINGS) * set.scale
         put(MapControl.Settings, right - settings.width, top, settings)
+        val x = right - round.width
+        val zoomOut = (area.top + bottom) / 2 + ZOOM_GAP / 2
         if (set.zoom) {
-            val middle = (area.top + bottom) / 2
-            put(MapControl.ZoomIn, right - round.width, middle - ZOOM_GAP / 2 - round.height, round)
-            put(MapControl.ZoomOut, right - round.width, middle + ZOOM_GAP / 2, round)
+            put(MapControl.ZoomIn, x, zoomOut - ZOOM_GAP - round.height, round)
+            put(MapControl.ZoomOut, x, zoomOut, round)
         }
+        put(MapControl.North, x, zoomOut + round.height + ZOOM_GAP, round)
     }
 }
 
@@ -209,7 +216,13 @@ private const val MAIN = 80f
 private const val STEP = MAIN + GAP
 private const val SETTINGS = 64f
 private const val ROUND = 48f
-private const val ZOOM_GAP = 16f
+
+/** Просвет внутри группы «+», «−» и север. */
+private const val ZOOM_GAP = 12f
+
+/** В горизонтальном виде под группой подпись карты. */
+private const val ZOOM_BOTTOM = 16f
+
 private const val TOP_MARGIN = 12f
 
 /** Под кнопками остаётся место для подписи карты. */

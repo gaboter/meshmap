@@ -144,7 +144,7 @@ private class FakeSession(start: Snapshot) : GameSession {
     override suspend fun connectServer(link: String): ServerRefusal? = null
     override fun retryServer() = Unit
     override fun turnOff() = Unit
-    override fun setCompassEnabled(enabled: Boolean) = Unit
+    override fun setWatched(watched: Boolean) = Unit
     override fun refreshDevices() = Unit
 }
 

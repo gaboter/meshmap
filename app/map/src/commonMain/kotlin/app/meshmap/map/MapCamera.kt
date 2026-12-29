@@ -1,12 +1,14 @@
 package app.meshmap.map
 
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.meshmap.engine.Place
 import app.meshmap.geo.Bounds
 import app.meshmap.geo.Viewport
+import app.meshmap.geo.turnBetween
 
 /** Как карта ведёт себя за игроком. */
 public enum class Follow {
@@ -39,8 +41,19 @@ public class MapCamera(follow: Follow = Follow.Place, start: Viewport? = null) {
     /** Карта держит на виду то, что её попросили показать. */
     public val watching: Boolean get() = shown != null
 
+    /** Север не сверху. За взглядом карта поворачивается постоянно, и там это верно, даже когда человек смотрит на север. */
+    public val turned: Boolean by derivedStateOf {
+        this.follow == Follow.Heading || turnBetween(view?.bearing ?: 0.0, 0.0) > STRAIGHT
+    }
+
     /** Карту уже показывали в осмысленном месте. До этого на экране весь мир. */
     internal var settled: Boolean = start != null
+
+    /** Карта доехала до меня и дальше держит меня посередине. */
+    internal var caughtMe: Boolean by mutableStateOf(false)
+
+    /** Я стою ровно в середине экрана, а карта движется подо мной. */
+    internal val carriesMe: Boolean get() = caughtMe && follow != Follow.Off && !held
 
     internal var actions: Actions? = null
         set(value) {
@@ -58,13 +71,18 @@ public class MapCamera(follow: Follow = Follow.Place, start: Viewport? = null) {
         follow = if (follow == Follow.Place) Follow.Heading else Follow.Place
     }
 
+    /** Вернуть север вверх. Карта остаётся на месте, а если шла за мной, то идёт и дальше. */
+    public fun turnNorth() {
+        if (follow == Follow.Heading) follow = Follow.Place else actions?.turnNorth()
+    }
+
     public fun zoomIn(): Unit = zoomBy(1.0)
 
     public fun zoomOut(): Unit = zoomBy(-1.0)
 
     /** Показать место, больше не следуя за мной. */
     public fun show(place: Place) {
-        follow = Follow.Off
+        stopFollowing()
         shown = place
         perform { it.show(place) }
     }
@@ -83,15 +101,20 @@ public class MapCamera(follow: Follow = Follow.Place, start: Viewport? = null) {
 
     /** Показать всю область. */
     public fun fit(bounds: Bounds) {
-        follow = Follow.Off
+        stopFollowing()
         shown = null
         perform { it.fit(bounds) }
     }
 
     internal fun draggedByHand() {
-        follow = Follow.Off
+        stopFollowing()
         shown = null
         settled = true
+    }
+
+    private fun stopFollowing() {
+        follow = Follow.Off
+        caughtMe = false
     }
 
     private fun zoomBy(step: Double) {
@@ -104,6 +127,7 @@ public class MapCamera(follow: Follow = Follow.Place, start: Viewport? = null) {
 
     internal interface Actions {
         fun zoomBy(step: Double)
+        fun turnNorth()
         fun show(place: Place)
         fun pan(place: Place)
         fun fit(bounds: Bounds)
@@ -111,5 +135,8 @@ public class MapCamera(follow: Follow = Follow.Place, start: Viewport? = null) {
 
     public companion object {
         internal const val START_ZOOM = 15.0
+
+        /** Меньший поворот на глаз не заметен, градусы. */
+        private const val STRAIGHT = 0.5
     }
 }

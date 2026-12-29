@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CourseTest {
 
@@ -13,8 +14,8 @@ class CourseTest {
     /** Точка в метрах от начала пути. */
     private fun at(east: Double, north: Double) = Place(60.0 + north / 111_195, 30.0 + east / 55_597.5)
 
-    private fun step(east: Double, north: Double, accuracy: Double = 5.0, satellites: Double? = null) =
-        course.moved(at(east, north), accuracy, satellites)
+    private fun step(east: Double, north: Double, accuracy: Double = 5.0, walking: Boolean = false) =
+        course.moved(at(east, north), accuracy, walking)
 
     @Test
     fun course_is_unknown_until_the_first_steps() {
@@ -44,11 +45,26 @@ class CourseTest {
     }
 
     @Test
-    fun receiver_knows_better_on_the_move() {
-        step(0.0, 0.0)
-        assertEquals(200.0, step(1.0, 1.0, satellites = 200.0))
-        // Следующие шаги считаем уже отсюда.
-        assertEquals(0.0, assertNotNull(step(1.0, 13.0)), 0.5)
+    fun walker_looks_along_the_path() {
+        // Место на ходу дрожит на полметра поперёк пути.
+        (0..40).forEach { step(it * 1.4, if (it % 2 == 0) 0.5 else -0.5, accuracy = 30.0, walking = true) }
+        assertEquals(90.0, assertNotNull(course.degrees), 6.0)
+    }
+
+    @Test
+    fun course_follows_a_turn_within_ten_metres() {
+        (0..20).forEach { step(it * 1.4, 0.0, walking = true) }
+        val halfway = (1..4).map { step(28.0, it * 1.4, walking = true) }.last()
+        assertTrue(assertNotNull(halfway) in 45.0..75.0, "на повороте $halfway")
+        (5..8).forEach { step(28.0, it * 1.4, walking = true) }
+        assertEquals(0.0, assertNotNull(course.degrees), 0.5)
+    }
+
+    @Test
+    fun walker_who_stopped_keeps_the_course() {
+        (0..20).forEach { step(it * 1.4, 0.0, walking = true) }
+        listOf(3.0 to 4.0, -5.0 to 2.0, 1.0 to -6.0).forEach { (east, north) -> step(28 + east, north) }
+        assertEquals(90.0, assertNotNull(course.degrees), 0.5)
     }
 
     @Test

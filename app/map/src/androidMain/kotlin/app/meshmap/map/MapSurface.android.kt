@@ -1,6 +1,8 @@
 package app.meshmap.map
 
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -10,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
@@ -41,7 +45,14 @@ public actual fun MapSurface(
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
 
-    AndroidView({ loaded.detached() }, modifier.yieldToSystemGestures())
+    val arrow = remember { MyArrow() }
+    val me = scene.units.find { it.isMe }
+    val carried = me?.takeIf { self != null && images.ready && camera.carriesMe }
+
+    Box(modifier) {
+        AndroidView({ loaded.detached() }, Modifier.fillMaxSize().yieldToSystemGestures())
+        if (carried != null) CarriedMe(carried, images, arrow, camera, Modifier.align(Alignment.Center))
+    }
 
     DisposableEffect(map) {
         if (map == null) return@DisposableEffect onDispose {}
@@ -69,8 +80,16 @@ public actual fun MapSurface(
     LaunchedEffect(map, colors) { loaded.paint(colors) }
     // Слои берём у самой карты: после смены темы прежние уже недействительны, а новые ещё не готовы.
     LaunchedEffect(layers, scene, images) {
-        if (images.ready) loaded.layers?.show(scene, images)
+        if (images.ready) {
+            loaded.layers?.show(scene, images)
+            loaded.layers?.turnOthers()
+        }
     }
+    LaunchedEffect(arrow, self?.heading) { self?.let { arrow.follow(it.heading) } }
+    LaunchedEffect(layers, carried) {
+        if (carried == null) snapshotFlow { arrow.degrees }.collect { loaded.layers?.turnMe(it) }
+    }
+    LaunchedEffect(layers, carried != null) { loaded.layers?.hideMe(carried != null) }
     // Подписи переставляем не на каждом кадре, а когда бойцы заметно сдвинулись друг относительно друга.
     val step by remember { derivedStateOf { camera.view?.let { (it.zoom * 4).toInt() to (it.bearing / 15).toInt() } } }
     LaunchedEffect(layers, scene, images, step) {

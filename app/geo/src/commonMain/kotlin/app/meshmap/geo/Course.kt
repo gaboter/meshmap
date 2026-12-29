@@ -17,7 +17,10 @@ public fun Place.bearingTo(other: Place): Double {
 }
 
 /** На сколько градусов отличаются два направления, от 0 до 180. */
-public fun turnBetween(from: Double, to: Double): Double = abs((to - from + 180).mod(360.0) - 180)
+public fun turnBetween(from: Double, to: Double): Double = abs(turn(from, to))
+
+/** Кратчайший поворот от одного направления к другому, от −180 до 180. По часовой со знаком плюс. */
+public fun turn(from: Double, to: Double): Double = (to - from + 180).mod(360.0) - 180
 
 /** Место в [meters] метрах отсюда по направлению [bearing]. Для расстояний до нескольких километров. */
 public fun Place.shifted(bearing: Double, meters: Double): Place {
@@ -31,38 +34,38 @@ public fun Place.shifted(bearing: Double, meters: Double): Place {
 private const val METERS_IN_DEGREE = 111_195.0
 
 /**
- * Куда человек идёт, по его последним шагам.
+ * Куда человек идёт, по пути, который он только что прошёл. Куда он смотрит, знает [Gaze].
  *
- * Как повёрнут телефон, неважно: он может лежать в кармане вверх ногами. Кто остановился,
- * тот сохраняет курс, с которым пришёл.
+ * Как повёрнут телефон, неважно: он может лежать в кармане вверх ногами. Курс, который считает сам
+ * приёмник, тоже не годится: на скорости шага он расходится с настоящим путём на десятки градусов.
+ * Кто остановился, тот сохраняет курс, с которым пришёл.
  */
 public class Course {
 
-    /** Отсюда считаем пройденное с тех пор, как курс определили в последний раз. */
-    private var from: Place? = null
+    /** Последние шаги, новые в конце. У стоящего одно место, от него и считаем, ушёл ли он. */
+    private val path = ArrayDeque<Place>()
 
     /** Градусы от севера. `null`, пока человек никуда не шёл. */
     public var degrees: Double? = null
         private set
 
-    /**
-     * [accuracy]: погрешность места, метры. [satelliteCourse]: курс, который посчитал сам
-     * приёмник, есть только на ходу.
-     */
-    public fun moved(to: Place, accuracy: Double, satelliteCourse: Double?): Double? {
-        val start = from
-        when {
-            satelliteCourse != null -> turn(satelliteCourse, to)
-            start == null -> from = to
-            // Меньший сдвиг может оказаться не шагами, а дрожанием места.
-            start.metersTo(to) >= max(MIN_STEP_M, accuracy) -> turn(start.bearingTo(to), to)
+    /** [accuracy]: погрешность места, метры. [walking]: приёмник уверен, что человек идёт, а не стоит. */
+    public fun moved(to: Place, accuracy: Double, walking: Boolean): Double? {
+        // У стоящего место дрожит в пределах погрешности, и меньший сдвиг ещё не шаги.
+        val reach = if (walking) STRETCH_M else max(STRETCH_M, accuracy)
+        if (!walking) path.keepLast(1)
+        val start = path.indexOfLast { it.metersTo(to) >= reach }
+        if (start >= 0) {
+            degrees = path[start].bearingTo(to)
+            path.keepLast(if (walking) path.size - start else 0)
         }
+        if (walking || path.isEmpty()) path += to
+        path.keepLast(MAX_STEPS)
         return degrees
     }
 
-    private fun turn(course: Double, at: Place) {
-        degrees = course
-        from = at
+    private fun ArrayDeque<Place>.keepLast(count: Int) {
+        while (size > count) removeFirst()
     }
 
     /** Для таких расстояний Земля плоская. */
@@ -70,6 +73,10 @@ public class Course {
         hypot(other.lat - lat, (other.lon - lon) * cos(lat * PI / 180)) * METERS_IN_DEGREE
 
     private companion object {
-        const val MIN_STEP_M = 10.0
+        /** Курс считаем по стольким последним метрам. */
+        const val STRETCH_M = 10.0
+
+        /** Кто топчется на пятачке, за минуту далеко не уйдёт, и помнить больше незачем. */
+        const val MAX_STEPS = 60
     }
 }

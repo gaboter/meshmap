@@ -194,8 +194,10 @@ public data class Player(
     val vitals: Vitals,
     val vitalsSince: Long? = null,
     val place: Place? = null,
-    /** Куда человек идёт. `null`: пока неизвестно. */
+    /** Куда человек смотрит. `null`: пока неизвестно. */
     val heading: Double? = null,
+    /** Куда он идёт. `null`: ещё никуда не шёл. */
+    val course: Double? = null,
     /** Метры в секунду. */
     val speed: Double = 0.0,
     /** Погрешность места, метры. */

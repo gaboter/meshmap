@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.GeomagneticField
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
@@ -19,6 +20,10 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import app.meshmap.engine.Place
+import app.meshmap.geo.Course
+import app.meshmap.geo.Gaze
+import app.meshmap.geo.Pose
 import app.meshmap.geo.turnBetween
 import app.meshmap.journal.Journal
 import app.meshmap.journal.Part
@@ -27,18 +32,21 @@ import app.meshmap.journal.warn
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Место по спутникам. Направление телефона на ходу по движению, иначе по компасу. */
+/** Место по спутникам, а направление взгляда по положению телефона. */
 class GpsNavigator(private val context: Context, private val journal: Journal) : Navigator {
 
     /** Все изменяемые поля ниже трогает только этот поток. */
     private val handler = Handler(HandlerThread("meshmap-gps").apply { start() }.looper)
     private val manager = context.getSystemService(LocationManager::class.java)
-    private val compass = Compass(context, handler, ::onCompass)
+    private val compass = Compass(context, handler, ::onPose)
+    private val gaze = Gaze()
+    private val course = Course()
     private val lastPlace = LastPlace(File(context.filesDir, "last-place"))
 
     private var wanted = false
     private var running = false
-    private var compassWanted = false
+    private var watched = false
+    private var declination = 0.0
     private var satellites = 0
 
     /** Сколько спутников слышно и сила лучшего сигнала. Под открытым небом обычно 35–45 дБ·Гц. */
@@ -106,9 +114,9 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
         update()
     }
 
-    override fun setCompassEnabled(enabled: Boolean) = onGpsThread {
-        compassWanted = enabled
-        compass.setRunning(enabled && running)
+    override fun setWatched(watched: Boolean) = onGpsThread {
+        this.watched = watched
+        runCompass()
     }
 
     override fun refresh() = onGpsThread {
@@ -128,9 +136,18 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
                 unsubscribe()
             }
         }
-        compass.setRunning(compassWanted && running)
+        runCompass()
         publishState()
     }
+
+    /** Компас работает и в кармане: оттуда о моём взгляде узнают остальные. */
+    private fun runCompass() = compass.run(
+        when {
+            !running -> null
+            watched -> Compass.Pace.Smooth
+            else -> Compass.Pace.Sparing
+        },
+    )
 
     /**
      * Система умеет отказать в подписке молча. MIUI так делает, если приложение запустилось
@@ -169,11 +186,12 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
     }
 
     private fun onFix(location: Location) {
-        val next = location.toFix()
+        val next = location.toFix().let { it.copy(course = course.moved(Place(it.lat, it.lon), it.accuracy, it.isWalking)) }
         lastFixAt = SystemClock.elapsedRealtime()
         lastSignAt = lastFixAt
-        compass.moveTo(next)
-        next.course?.let { heading.value = it }
+        declination = GeomagneticField(next.lat.toFloat(), next.lon.toFloat(), 0f, next.gpsTimeMs).declination.toDouble()
+        // Без компаса остаётся считать, что человек смотрит туда, куда идёт.
+        if (compass.isSilent && next.isWalking) look(next.course)
         setState(GpsState.Found(satellites, next.accuracy))
         fix.value = next
         if (savedAt == 0L || lastFixAt - savedAt >= SAVE_EVERY_MS) {
@@ -184,12 +202,15 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
         handler.postDelayed(expiry, FIX_LIFETIME_MS)
     }
 
-    private fun onCompass(value: Double) {
-        // На ходу спутники точнее: телефон может лежать в кармане как угодно.
-        if ((fix.value?.speed ?: 0.0) >= WALKING_SPEED && isFixFresh()) return
-        // Даже у неподвижного телефона показания дрожат, и карта из-за этого рисовалась бы без остановки.
-        if (heading.value?.let { turnBetween(it, value) < MIN_TURN } == true) return
-        heading.value = value
+    private fun onPose(pose: Pose, seconds: Double) {
+        val course = fix.value?.takeIf { isFixFresh() && it.isWalking }?.course
+        look(gaze.turned(pose, seconds, declination, watched, course))
+    }
+
+    /** Даже у неподвижного телефона показания дрожат, и карта из-за этого рисовалась бы без остановки. */
+    private fun look(next: Double?) {
+        val turned = next != null && heading.value.let { it == null || turnBetween(it, next) >= MIN_TURN }
+        if (turned) heading.value = next
     }
 
     private fun publishState() {
@@ -228,12 +249,14 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
         handler.post(work)
     }
 
+    private val GpsFix.isWalking get() = speed >= WALKING_SPEED
+
     private fun Location.toFix() = GpsFix(
         lat = latitude,
         lon = longitude,
         accuracy = accuracy.toDouble(),
         speed = if (hasSpeed()) speed.toDouble() else 0.0,
-        course = if (hasBearing() && speed >= WALKING_SPEED) bearing.toDouble() else null,
+        course = null,
         gpsTimeMs = time,
     )
 
@@ -244,7 +267,7 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
         const val SHORT_SILENCE_MS = 5_000L
         const val LONG_SILENCE_MS = 60_000L
 
-        /** Около 3 км/ч. Медленнее направление по спутникам случайное. */
+        /** Около 3 км/ч. Медленнее шаги не отличить от дрожания места. */
         const val WALKING_SPEED = 0.83
 
         /** Меньший поворот на карте не заметить, градусы. */

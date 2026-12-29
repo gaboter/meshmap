@@ -46,6 +46,7 @@ internal class CameraDriver(
     private val onPinch = object : OnScaleListener {
         override fun onScaleBegin(detector: StandardScaleGestureDetector) {
             pinching = true
+            camera.caughtMe = false
             zoomGoal.forget()
         }
         override fun onScale(detector: StandardScaleGestureDetector) = Unit
@@ -85,9 +86,13 @@ internal class CameraDriver(
 
     private fun follow(place: Place?, bearing: Double) {
         if (camera.follow == Follow.Off || camera.held || pinching) return
-        if (place == null) return straighten()
+        if (place == null) {
+            camera.caughtMe = false
+            return straighten()
+        }
         val firstTime = !camera.settled
         val zoom = if (firstTime) MapCamera.START_ZOOM else zoomGoal.orElse(map.cameraPosition.zoom)
+        if (firstTime || camera.view?.isNear(place) == true) camera.caughtMe = true
         if (!firstTime && camera.view?.isAt(place, zoom, bearing) == true) return
         val next = position(place, zoom, bearing)
         if (firstTime) map.cameraPosition = next else map.easeCamera(CameraUpdateFactory.newCameraPosition(next), EASE_MS, checkGoal)
@@ -96,8 +101,10 @@ internal class CameraDriver(
 
     /** Своего места ещё нет, но север сверху вернуть можно. */
     private fun straighten() {
-        if (camera.follow == Follow.Place && map.cameraPosition.bearing != 0.0) map.animateCamera(CameraUpdateFactory.bearingTo(0.0), EASE_MS)
+        if (camera.follow == Follow.Place && map.cameraPosition.bearing != 0.0) turnNorth()
     }
+
+    override fun turnNorth() = map.animateCamera(CameraUpdateFactory.bearingTo(0.0), EASE_MS)
 
     override fun zoomBy(step: Double) {
         val zoom = zoomGoal.step(from = map.cameraPosition.zoom, by = step)

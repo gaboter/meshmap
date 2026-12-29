@@ -77,12 +77,12 @@ public fun BoxScope.ZoomButtons(camera: MapCamera, modifier: Modifier = Modifier
     val zoomIn = @Composable { RoundButton("Ближе", camera::zoomIn) { Icon(Glyph.Plus) } }
     val zoomOut = @Composable { RoundButton("Дальше", camera::zoomOut) { Icon(Glyph.Minus) } }
     if (isLandscape()) {
-        Row(modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(Space.l)) {
+        Row(modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(Space.m)) {
             zoomOut()
             zoomIn()
         }
     } else {
-        Column(modifier.align(Alignment.CenterEnd), Arrangement.spacedBy(Space.l)) {
+        Column(modifier.align(Alignment.CenterEnd), Arrangement.spacedBy(Space.m)) {
             zoomIn()
             zoomOut()
         }

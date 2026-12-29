@@ -29,6 +29,8 @@ internal fun Palette.paint(sign: Sign, night: Color): Color {
         NightPalette.own -> if (marker) own else good
         NightPalette.help -> if (marker) help else medium
         NightPalette.textSecondary -> textSecondary
+        NightPalette.text -> text
+        NightPalette.dead -> dead
         else -> error("Нет роли для цвета $night в знаке $sign")
     }
     return color.copy(alpha = night.alpha)

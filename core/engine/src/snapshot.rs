@@ -239,8 +239,10 @@ pub struct PlayerSnapshot {
     pub vitals: VitalsSnapshot,
     pub vitals_since: Option<u64>,
     pub place: Option<Place>,
-    /// Куда человек идёт. `None`: пока неизвестно.
+    /// Куда человек смотрит. `None`: пока неизвестно.
     pub heading: Option<f64>,
+    /// Куда он идёт. `None`: ещё никуда не шёл.
+    pub course: Option<f64>,
     /// Метры в секунду.
     pub speed: f64,
     /// Погрешность места, метры.

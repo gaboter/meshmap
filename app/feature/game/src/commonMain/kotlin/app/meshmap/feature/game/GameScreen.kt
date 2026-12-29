@@ -25,7 +25,6 @@ import app.meshmap.engine.Place
 import app.meshmap.engine.Vitals
 import app.meshmap.geo.Bounds
 import app.meshmap.map.MapCamera
-import app.meshmap.map.Follow
 import app.meshmap.map.MapSelf
 import app.meshmap.map.MapSurface
 import app.meshmap.map.MapTarget
@@ -75,10 +74,9 @@ public fun GameScreen(
             onVitalsShown()
         }
     }
-    val turning = model.camera.follow == Follow.Heading
-    LifecycleStartEffect(turning) {
-        model.setCompassEnabled(turning)
-        onStopOrDispose { model.setCompassEnabled(false) }
+    LifecycleStartEffect(Unit) {
+        model.setWatched(true)
+        onStopOrDispose { model.setWatched(false) }
     }
 
     LaunchedEffect(message) {
@@ -104,7 +102,7 @@ public fun GameScreen(
     val zoomStep by remember { derivedStateOf { model.camera.view?.let { (it.zoom * ZOOM_STEPS).toInt() } } }
     // Свежесть стрелок достаточно пересчитывать раз в несколько секунд, а круги бойцов при смене масштаба.
     val scene = remember(state, selection, selected, zoomStep, now / SCENE_STEP_MS) {
-        buildScene(state, model.camera.view, selected, selection, now, colors)
+        buildScene(state, model.heading.value, model.camera.view, selected, selection, now, colors)
     }
     val grid = rememberGrid(model.camera, state.settings.background, model.coverage)
 

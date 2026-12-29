@@ -227,7 +227,7 @@ impl Net {
                 continue;
             }
             let lat = 60.0 + self.phones[phone].x / 111_195.0;
-            let fix = Fix { lat, lon: 30.0, heading: None, speed: 0.0, accuracy: 5.0, gps_time_ms: None };
+            let fix = Fix { lat, lon: 30.0, heading: None, course: None, speed: 0.0, accuracy: 5.0, gps_time_ms: None };
             self.send(phone, Event::Fix(fix));
             self.send(phone, Event::Tick);
         }

@@ -115,6 +115,7 @@ mod tests {
             vitals_since: Some(since),
             place: Some(Place { lat, lon: 30.0 }),
             heading: None,
+            course: None,
             speed: 1.25,
             accuracy: 5.0,
             place_at: Some(at),

@@ -129,6 +129,7 @@ private fun MapScene.targetsAt(finger: Offset, view: Viewport): List<MapTarget> 
 
 private class CanvasActions(private val camera: MapCamera) : MapCamera.Actions {
     override fun zoomBy(step: Double) = change { it.copy(zoom = it.zoom + step) }
+    override fun turnNorth() = change { it.copy(bearing = 0.0) }
     override fun show(place: Place) = pan(place)
     override fun pan(place: Place) = change { it.copy(center = place) }
     override fun fit(bounds: Bounds) = change {

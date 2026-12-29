@@ -82,7 +82,7 @@ class RustEngineTest {
 
         val now = System.currentTimeMillis()
         fox.send(Event.LinkRssi(link = 1, rssi = -50))
-        fox.send(Event.Fix(1.0, 2.0, heading = 90.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = now))
+        fox.send(Event.Fix(1.0, 2.0, heading = 90.0, course = 90.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = now))
         fox.send(Event.SetVitals(Vitals.WOUNDED))
         fox.send(Event.PlaceMarker(1.001, 2.001, MarkerKind.Sniper, lifetimeSecs = 900))
         raven.send(Event.WatchTrail(fox.game.me, on = true))
@@ -210,7 +210,7 @@ class RustEngineTest {
         val phone = Phone("Кедр")
         phone.send(Event.OpenSolo)
         phone.send(Event.RecordTrack(on = true))
-        phone.send(Event.Fix(1.0, 2.0, heading = 0.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = null))
+        phone.send(Event.Fix(1.0, 2.0, heading = 0.0, course = 0.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = null))
         phone.send(Event.SetVitals(Vitals.WOUNDED))
         assertNotNull(phone.engine.snapshot().recording.startedAt)
         phone.send(Event.LeaveGame)

@@ -52,11 +52,13 @@ public data class Viewport(
      * Экран уже стоит так, как просят: разницы не заметить.
      * Место по спутникам дрожит, даже когда человек стоит, и двигать за ним карту каждую секунду незачем.
      */
-    public fun isAt(place: Place, zoom: Double, bearing: Double): Boolean {
+    public fun isAt(place: Place, zoom: Double, bearing: Double): Boolean =
+        isNear(place) && abs(zoom - this.zoom) < STILL_ZOOM && turnBetween(bearing, this.bearing) < STILL_TURN
+
+    /** Место в середине экрана. */
+    public fun isNear(place: Place): Boolean {
         val at = toScreen(place)
-        return hypot(at.x - width / 2.0, at.y - height / 2.0) < STILL_SHIFT * density &&
-            abs(zoom - this.zoom) < STILL_ZOOM &&
-            turnBetween(bearing, this.bearing) < STILL_TURN
+        return hypot(at.x - width / 2.0, at.y - height / 2.0) < STILL_SHIFT * density
     }
 
     /** Что видно на экране. У повёрнутой карты это прямоугольник вокруг экрана. */

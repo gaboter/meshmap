@@ -67,11 +67,13 @@ impl GeoPoint {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Position {
     pub point: GeoPoint,
-    /// Куда человек идёт, градусы от севера по часовой, с шагом 1,4°. `None`: ещё никуда не шёл.
+    /// Куда человек смотрит, градусы от севера по часовой, с шагом 1,4°. `None`: неизвестно.
     pub heading: Option<f64>,
-    /// Метры в секунду, с шагом 0,25.
+    /// Куда он идёт, с шагом 5,7°. По курсу и скорости соседи ведут его между сообщениями. `None`: ещё никуда не шёл.
+    pub course: Option<f64>,
+    /// Метры в секунду, до 32. У пешего шаг около 0,2, у машины около 0,7.
     pub speed: f64,
-    /// Радиус, в который место попадает с вероятностью 68%, метры.
+    /// Радиус, в который место попадает с вероятностью 68%, метры. С ошибкой до четверти.
     pub accuracy: f64,
 }
 
@@ -79,20 +81,27 @@ impl Position {
     /// Длина всегда одна, поэтому по сети она не передаётся.
     pub const LEN: usize = 9;
 
-    /// Последнее значение байта занято под «неизвестно».
-    const HEADINGS: u8 = 255;
-    const HEADING_STEP: f64 = 360.0 / Self::HEADINGS as f64;
-    const SPEED_STEP: f64 = 0.25;
+    /// Последнее значение и у взгляда, и у курса занято под «неизвестно».
+    const HEADINGS: u16 = 255;
+    const COURSES: u16 = 63;
+    const SPEED_BITS: u32 = 6;
+    const ACCURACY_BITS: u32 = 4;
 
+    /// Скорость растёт как квадрат своего номера: чем медленнее человек, тем точнее она записана.
+    const SPEED_SCALE: f64 = 0.008;
+    /// Каждый следующий номер точности во столько раз больше.
+    const ACCURACY_RATIO: f64 = 1.5;
+
+    /// Два байта в конце: курс 6 бит, скорость 6, точность 4.
     pub fn encode(&self) -> Vec<u8> {
+        let speed = (self.speed.max(0.0) / Self::SPEED_SCALE).sqrt();
+        let accuracy = self.accuracy.max(1.0).log(Self::ACCURACY_RATIO);
+        let motion = turn_to_step(self.course, Self::COURSES) << (Self::SPEED_BITS + Self::ACCURACY_BITS)
+            | (to_bits(speed, Self::SPEED_BITS) << Self::ACCURACY_BITS)
+            | to_bits(accuracy, Self::ACCURACY_BITS);
         let mut out = Writer::new();
         self.point.encode_short(&mut out);
-        let heading = self.heading.map_or(Self::HEADINGS, |degrees| {
-            ((degrees.rem_euclid(360.0) / Self::HEADING_STEP).round() as u32 % u32::from(Self::HEADINGS)) as u8
-        });
-        out.u8(heading)
-            .u8((self.speed / Self::SPEED_STEP).round().clamp(0.0, 255.0) as u8)
-            .u8(self.accuracy.round().clamp(0.0, 255.0) as u8);
+        out.u8(turn_to_step(self.heading, Self::HEADINGS) as u8).u16(motion);
         out.finish()
     }
 
@@ -102,13 +111,41 @@ impl Position {
             return Err(DecodeError::WrongLength);
         }
         let mut input = Reader::new(bytes);
+        let point = GeoPoint::decode_short(&mut input)?;
+        let heading = step_to_turn(input.u8()?.into(), Self::HEADINGS);
+        let motion = input.u16()?;
+        let speed = f64::from(low_bits(motion >> Self::ACCURACY_BITS, Self::SPEED_BITS));
+        let accuracy = low_bits(motion, Self::ACCURACY_BITS);
         Ok(Self {
-            point: GeoPoint::decode_short(&mut input)?,
-            heading: Some(input.u8()?).filter(|step| *step < Self::HEADINGS).map(|step| f64::from(step) * Self::HEADING_STEP),
-            speed: f64::from(input.u8()?) * Self::SPEED_STEP,
-            accuracy: f64::from(input.u8()?),
+            point,
+            heading,
+            course: step_to_turn(motion >> (Self::SPEED_BITS + Self::ACCURACY_BITS), Self::COURSES),
+            speed: speed * speed * Self::SPEED_SCALE,
+            accuracy: Self::ACCURACY_RATIO.powi(accuracy.into()),
         })
     }
+
+    /// Такой её увидят соседи: с округлением, как в сообщении.
+    pub fn as_heard(&self) -> Self {
+        Self::decode(&self.encode()).unwrap_or(*self)
+    }
+}
+
+/// Номер направления из `steps` одинаковых. Сам `steps` значит «неизвестно».
+fn turn_to_step(degrees: Option<f64>, steps: u16) -> u16 {
+    degrees.map_or(steps, |degrees| (degrees.rem_euclid(360.0) / 360.0 * f64::from(steps)).round() as u16 % steps)
+}
+
+fn step_to_turn(step: u16, steps: u16) -> Option<f64> {
+    (step < steps).then(|| f64::from(step) * 360.0 / f64::from(steps))
+}
+
+fn to_bits(value: f64, bits: u32) -> u16 {
+    value.round().clamp(0.0, f64::from(low_bits(u16::MAX, bits))) as u16
+}
+
+fn low_bits(value: u16, bits: u32) -> u16 {
+    value & ((1 << bits) - 1)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,15 +332,24 @@ mod tests {
 
     #[test]
     fn position_fits_nine_bytes() {
-        let position = Position { point: HOME, heading: Some(359.9), speed: 1.4, accuracy: 6.0 };
-        let bytes = position.encode();
-        assert_eq!(bytes.len(), Position::LEN);
-        let decoded = Position::decode(&bytes).unwrap();
-        assert_eq!(decoded.heading, Some(0.0));
-        let standing = Position { heading: None, ..position };
-        assert_eq!(Position::decode(&standing.encode()).unwrap().heading, None);
-        assert_eq!(decoded.speed, 1.5);
-        assert_eq!(decoded.accuracy, 6.0);
+        let position = Position { point: HOME, heading: Some(359.9), course: Some(91.0), speed: 1.4, accuracy: 6.0 };
+        assert_eq!(position.encode().len(), Position::LEN);
+        let heard = position.as_heard();
+        assert_eq!(heard.heading, Some(0.0));
+        assert!((heard.course.unwrap() - 91.0).abs() < 3.0);
+        assert!((heard.speed - 1.4).abs() < 0.11);
+        assert!((heard.accuracy - 6.0).abs() < 1.5);
+        let standing = Position { heading: None, course: None, speed: 0.0, ..position }.as_heard();
+        assert_eq!((standing.heading, standing.course, standing.speed), (None, None, 0.0));
+    }
+
+    #[test]
+    fn values_out_of_range_stop_at_the_edge() {
+        let heard = Position { point: HOME, heading: Some(-90.0), course: Some(720.0), speed: 500.0, accuracy: 9999.0 }.as_heard();
+        assert!((heard.heading.unwrap() - 270.0).abs() < 1.0);
+        assert_eq!(heard.course, Some(0.0));
+        assert!((31.0..33.0).contains(&heard.speed));
+        assert!((400.0..450.0).contains(&heard.accuracy));
     }
 
     #[test]

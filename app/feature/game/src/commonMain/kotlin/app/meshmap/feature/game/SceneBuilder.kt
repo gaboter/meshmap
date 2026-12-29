@@ -33,8 +33,8 @@ private typealias Seen = Pair<Player, Place>
 /** Кто важнее, тот раньше получает место для подписи. */
 private val LABEL_PRIORITY = compareBy<Seen> { (player, _) -> player.vitals.isAlive }
 
-/** [selected]: боец, чьё окно открыто. Он всегда виден отдельно. */
-internal fun buildScene(state: GameState, view: Viewport?, selected: Long?, selection: Place?, now: Long, colors: Palette): MapScene {
+/** [gaze]: куда я смотрю. [selected]: боец, чьё окно открыто. Он всегда виден отдельно. */
+internal fun buildScene(state: GameState, gaze: Double?, view: Viewport?, selected: Long?, selection: Place?, now: Long, colors: Palette): MapScene {
     val game = state.game ?: return MapScene()
     val from = state.self?.place
     val others = game.others
@@ -45,7 +45,7 @@ internal fun buildScene(state: GameState, view: Viewport?, selected: Long?, sele
         background = state.settings.background,
         drawings = state.maps.map { it.drawing },
         opacities = state.maps.associate { it.drawing to it.opacity },
-        units = single.map { (seen) -> unit(seen, now, state.settings.showCallsigns, colors) } + listOfNotNull(selfUnit(state, game, colors)),
+        units = single.map { (seen) -> unit(seen, now, state.settings.showCallsigns, colors) } + listOfNotNull(selfUnit(state, gaze, game)),
         groups = crowded.map(::group),
         markers = game.markers
             .filter { state.settings.showOthersMarkers || it.author == game.me }
@@ -109,11 +109,11 @@ internal fun Player.isOld(now: Long): Boolean = now - (placeAt ?: 0) >= FRESH_MS
 private fun Palette.label(vitals: Vitals): Color =
     if (vitals.id == Vitals.WOUNDED || vitals.id == Vitals.DEAD) of(vitals.paint) else text
 
-private fun selfUnit(state: GameState, game: Game, colors: Palette): MapUnit? = state.self?.let { self ->
+private fun selfUnit(state: GameState, gaze: Double?, game: Game): MapUnit? = state.self?.let { self ->
     MapUnit(
         id = game.me,
         place = self.place,
-        heading = self.course,
+        heading = gaze,
         vitals = game.self?.vitals ?: Vitals.Alive,
         old = !self.live,
         isMe = true,

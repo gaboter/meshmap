@@ -82,7 +82,7 @@ public class GameViewModel(
         live.copy(maps = maps, pictures = pictures, kit = kit, kitPictures = kitPictures)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GameState())
 
-    /** Нужно только камере, и меняется слишком часто, чтобы быть в [state]. */
+    /** Куда я смотрю. Нужно только самой карте, и меняется слишком часто, чтобы быть в [state]. */
     public val heading: StateFlow<Double?> = session.heading
 
     /** Меняется с каждым пакетом, поэтому в [state] его нет: иначе с ним пересобиралась бы вся карта. */
@@ -120,7 +120,7 @@ public class GameViewModel(
         messageFlow.value = null
     }
 
-    public fun setCompassEnabled(enabled: Boolean): Unit = session.setCompassEnabled(enabled)
+    public fun setWatched(watched: Boolean): Unit = session.setWatched(watched)
 
     public fun setVitals(vitals: Vitals): Unit = send(Event.SetVitals(vitals.id))
 

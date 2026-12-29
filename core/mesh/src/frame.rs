@@ -1,7 +1,7 @@
 use meshmap_crypto::{LinkNonce, LinkProof};
 use meshmap_proto::{CellKey, DecodeError, PlayerId, Reader, Record, Stamp, Writer};
 
-pub(crate) const PROTOCOL: u8 = 5;
+pub(crate) const PROTOCOL: u8 = 6;
 
 /// Одно сообщение между двумя соседями.
 #[derive(Debug, Clone, PartialEq)]

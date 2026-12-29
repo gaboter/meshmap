@@ -13,7 +13,6 @@ import app.meshmap.engine.Place
 import app.meshmap.engine.Refusal
 import app.meshmap.engine.Snapshot
 import app.meshmap.engine.Track
-import app.meshmap.geo.Course
 import app.meshmap.journal.Journal
 import app.meshmap.journal.Part
 import app.meshmap.journal.error
@@ -71,12 +70,9 @@ public class DeviceSession(
     override val gps: StateFlow<GpsStatus> = navigator.state.mapState { it.toStatus() }
     override val server: StateFlow<ServerStatus?> = serverLink.status
 
-    private val course = Course()
-    private val courseFlow = MutableStateFlow<Double?>(null)
-
     override val self: StateFlow<SelfPlace?> =
-        combine(navigator.fix, courseFlow, navigator.state) { fix, course, state ->
-            fix?.let { SelfPlace(Place(it.lat, it.lon), it.accuracy, course, live = state is GpsState.Found) }
+        combine(navigator.fix, navigator.state) { fix, state ->
+            fix?.let { SelfPlace(Place(it.lat, it.lon), it.accuracy, live = state is GpsState.Found) }
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     override val heading: StateFlow<Double?> = navigator.heading
@@ -127,7 +123,7 @@ public class DeviceSession(
 
     override suspend fun readCode(code: String): CodeContent? = withContext(engineThread) { engine.readCode(code) }
 
-    override fun setCompassEnabled(enabled: Boolean): Unit = navigator.setCompassEnabled(enabled)
+    override fun setWatched(watched: Boolean): Unit = navigator.setWatched(watched)
 
     override fun refreshDevices() {
         radioDevice.refresh()
@@ -167,8 +163,7 @@ public class DeviceSession(
     /** Место, оставшееся с прошлого раза, соседям не отправляем. */
     private fun onFix(fix: GpsFix) {
         if (navigator.state.value !is GpsState.Found) return
-        courseFlow.value = course.moved(Place(fix.lat, fix.lon), fix.accuracy, fix.course)
-        dispatch(Event.Fix(fix.lat, fix.lon, courseFlow.value, fix.speed, fix.accuracy, fix.gpsTimeMs))
+        dispatch(Event.Fix(fix.lat, fix.lon, navigator.heading.value, fix.course, fix.speed, fix.accuracy, fix.gpsTimeMs))
     }
 
     private fun dispatch(event: Event): Outcome? =

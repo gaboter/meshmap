@@ -16,8 +16,10 @@ pub struct Now {
 pub struct Fix {
     pub lat: f64,
     pub lon: f64,
-    /// Куда человек идёт. `None`: пока никуда не шёл.
+    /// Куда человек смотрит. `None`: пока неизвестно.
     pub heading: Option<f64>,
+    /// Куда он идёт. `None`: пока никуда не шёл.
+    pub course: Option<f64>,
     pub speed: f64,
     pub accuracy: f64,
     /// Время по спутникам, миллисекунды Unix.

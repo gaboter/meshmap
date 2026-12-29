@@ -14,8 +14,8 @@ android {
         minSdk = libs.versions.min.sdk.get().toInt()
         targetSdk = libs.versions.target.sdk.get().toInt()
         // Сборку постарше, чтобы проверить обновление, делают так: -PappVersionCode=1 -PappVersionName=0.1.0
-        versionCode = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: 8
-        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0.0")
+        versionCode = providers.gradleProperty("appVersionCode").orNull?.toInt() ?: 9
+        versionName = providers.gradleProperty("appVersionName").getOrElse("1.1.0")
         ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a")
     }
 

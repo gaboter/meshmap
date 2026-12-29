@@ -371,6 +371,7 @@ impl Game {
         let position = Position {
             point: GeoPoint { lat: fix.lat, lon: fix.lon },
             heading: fix.heading,
+            course: fix.course,
             speed: fix.speed,
             accuracy: fix.accuracy,
         };
@@ -519,6 +520,7 @@ impl Game {
             vitals_since: player.vitals_since.map(|since| self.unix_ms(since)),
             place: position.map(|position| place(position.point)),
             heading: position.and_then(|position| position.heading),
+            course: position.and_then(|position| position.course),
             speed: position.map_or(0.0, |position| position.speed),
             accuracy: position.map_or(0.0, |position| position.accuracy),
             place_at: player.position.map(|(_, at)| self.unix_ms(at)),

@@ -96,6 +96,9 @@ public enum class Sign(internal val resource: DrawableResource) {
     GpsNone(Res.drawable.ic_gps_none),
     GpsOff(Res.drawable.ic_gps_off),
 
+    /** Красный конец показывает на север. */
+    North(Res.drawable.ic_north),
+
     Infantry(Res.drawable.ic_marker_infantry),
     Vehicle(Res.drawable.ic_marker_vehicle),
     Mortar(Res.drawable.ic_marker_mortar),
