@@ -12,8 +12,15 @@ enum Gzip {
     }
 
     private static func checksum(_ data: Data) -> UInt32 {
-        ~data.reduce(~UInt32(0)) { sum, byte in
-            (0..<8).reduce(sum ^ UInt32(byte)) { sum, _ in sum & 1 == 1 ? sum >> 1 ^ 0xEDB8_8320 : sum >> 1 }
+        var sum = UInt32.max
+        for byte in data {
+            sum ^= UInt32(byte)
+            for _ in 0..<8 {
+                let odd = sum & 1 == 1
+                sum >>= 1
+                if odd { sum ^= 0xEDB8_8320 }
+            }
         }
+        return ~sum
     }
 }

@@ -31,7 +31,7 @@ private struct QrCamera: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: QrCameraController, context: Context) {}
 }
 
-private final class QrCameraController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
+private final class QrCameraController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let onFound: (String) -> Void
     private let session = AVCaptureSession()
     /// Камера запускается долго, поэтому не в главном потоке.
