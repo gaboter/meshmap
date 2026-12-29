@@ -10,7 +10,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Маки с чипами Apple бывают заняты часами, поэтому пробуем и Intel.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-26-intel, macos-26]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     defaults:
       run:
@@ -38,7 +43,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: meshmap-probe
+          name: meshmap-probe-${{ matrix.mac }}
           path: ios/probe/build/meshmap-probe.ipa
           if-no-files-found: error
 
@@ -61,5 +66,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screen
+          name: screen-${{ matrix.mac }}
           path: ios/probe/build/screen.png
