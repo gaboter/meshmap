@@ -91,6 +91,7 @@ public data class Game(
     val server: Server? = null,
     val me: Long,
     val captain: Long? = null,
+    val pace: SquadPace = SquadPace(),
     /** Код отряда сменился, а мне новый не прислали. */
     val lockedOut: Boolean = false,
     /** Следы включены сразу у всех остальных. */
@@ -107,6 +108,30 @@ public data class Game(
     val people: List<Player> get() = players.filter { !it.server }
     val others: List<Player> get() = people.filter { it.id != me }
 }
+
+/** Когда телефон бойца шлёт его место. */
+@Serializable
+public data class Pace(
+    /** Раз в столько секунд, если расчёт верен. */
+    val everySecs: Int = 30,
+    /** Раньше, если расчёт ошибся больше, чем на столько метров. */
+    val driftM: Int = 10,
+    /** Но не чаще, чем раз в столько секунд. */
+    val pauseSecs: Int = 5,
+) {
+    public companion object
+}
+
+/** Частота обмена, которая действует в отряде. */
+@Serializable
+public data class SquadPace(
+    val rule: Pace = Pace(),
+    /** Место старше этого устарело, миллисекунды. */
+    val freshMs: Long = 60_000,
+    /** Кто и когда её задал. `null`: обычная, её никто не менял. */
+    val setBy: Long? = null,
+    val setAt: Long? = null,
+)
 
 /** Карта, которую предлагает кто-то из отряда. */
 @Serializable
@@ -194,9 +219,7 @@ public data class Player(
     val vitals: Vitals,
     val vitalsSince: Long? = null,
     val place: Place? = null,
-    /** Куда человек смотрит. `null`: пока неизвестно. */
-    val heading: Double? = null,
-    /** Куда он идёт. `null`: ещё никуда не шёл. */
+    /** Куда человек идёт. `null`: ещё никуда не шёл. */
     val course: Double? = null,
     /** Метры в секунду. */
     val speed: Double = 0.0,

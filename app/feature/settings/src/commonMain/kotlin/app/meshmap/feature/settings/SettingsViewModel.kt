@@ -3,6 +3,7 @@ package app.meshmap.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.meshmap.engine.Event
+import app.meshmap.engine.Pace
 import app.meshmap.engine.Snapshot
 import app.meshmap.engine.Vitals
 import app.meshmap.preferences.UserPreferences
@@ -39,6 +40,8 @@ public class SettingsViewModel(
 
     /** Новый код получат все, кроме [remove]. */
     public fun changeCode(remove: Long? = null): Unit = send(Event.ChangeCode(remove))
+
+    public fun setPace(pace: Pace): Unit = send(Event.SetPace(pace))
 
     /** Править кнопку [button]. `null`: новую. */
     public fun startButton(button: Vitals? = null) {

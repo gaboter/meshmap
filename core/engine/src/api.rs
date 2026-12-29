@@ -1,4 +1,4 @@
-use meshmap_proto::{MarkerKind, Paint};
+use meshmap_proto::{MarkerKind, Pace, Paint};
 use meshmap_share::Placement;
 use serde::{Deserialize, Serialize};
 
@@ -16,9 +16,7 @@ pub struct Now {
 pub struct Fix {
     pub lat: f64,
     pub lon: f64,
-    /// Куда человек смотрит. `None`: пока неизвестно.
-    pub heading: Option<f64>,
-    /// Куда он идёт. `None`: пока никуда не шёл.
+    /// Куда человек идёт. `None`: пока никуда не шёл.
     pub course: Option<f64>,
     pub speed: f64,
     pub accuracy: f64,
@@ -117,6 +115,10 @@ pub enum Event {
     DisconnectServer,
     /// Сам сервер называет свои имя, ключ и адреса.
     AnnounceServer { code: String },
+
+    // Частота обмена
+    /// Задать её всему отряду. Могут капитан и сервер.
+    SetPace { pace: PaceType },
 
     // Карта отряду
     /// Предложить отряду файл карты. Качают его только те, кто согласится.
@@ -231,6 +233,27 @@ impl From<PaintType> for Paint {
                 Self::Own([red, green, blue])
             }
         }
+    }
+}
+
+/// Частота обмена на границе с экраном. Что значат числа, описано у [`Pace`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaceType {
+    pub every_secs: u16,
+    pub drift_m: u16,
+    pub pause_secs: u16,
+}
+
+impl From<Pace> for PaceType {
+    fn from(Pace { every_secs, drift_m, pause_secs }: Pace) -> Self {
+        Self { every_secs, drift_m, pause_secs }
+    }
+}
+
+impl From<PaceType> for Pace {
+    fn from(PaceType { every_secs, drift_m, pause_secs }: PaceType) -> Self {
+        Self { every_secs, drift_m, pause_secs }
     }
 }
 

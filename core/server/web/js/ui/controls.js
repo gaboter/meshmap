@@ -43,6 +43,36 @@ export const Back = (text, onBack) => h('div', { class: 'top' }, IconButton('bac
 export const Hint = text => h('p', { class: 'hint' }, text)
 export const Space = () => h('div', { class: 'space' })
 
+/** Ползунок со ступенями. Значение написано на самой ручке, остальные подписаны под шкалой. */
+export function Steps(steps, value, onChange, label = String) {
+  const at = Math.max(0, steps.indexOf(value))
+  const grab = event => {
+    const rail = event.currentTarget
+    const { left, width } = rail.getBoundingClientRect()
+    const set = ({ clientX }) => {
+      const place = Math.floor(((clientX - left) / width) * steps.length)
+      onChange(steps[Math.min(steps.length - 1, Math.max(0, place))])
+    }
+    rail.setPointerCapture(event.pointerId)
+    set(event)
+    rail.onpointermove = set
+    rail.onlostpointercapture = () => (rail.onpointermove = null)
+  }
+  const press = event => {
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key]
+    const next = step && steps[at + step]
+    if (next === undefined) return
+    event.preventDefault()
+    onChange(next)
+  }
+  return h('div', {
+    class: 'steps', style: `--count:${steps.length};--at:${at}`, tabindex: '0', role: 'slider',
+    'aria-valuemin': steps[0], 'aria-valuemax': steps.at(-1), 'aria-valuenow': value, 'aria-valuetext': label(value),
+    onPointerdown: grab, onKeydown: press,
+  },
+  steps.map((step, place) => h('span', { class: place === at ? 'on' : '' }, label(step))), h('b', null, label(steps[at])))
+}
+
 const RACK = 'M4 4H18C19.1 4 20 4.9 20 6V9C20 10.1 19.1 11 18 11H4C2.9 11 2 10.1 2 9V6C2 4.9 2.9 4 4 4ZM4 13H18C19.1 13 20 13.9 20 15V18C20 19.1 19.1 20 18 20H4C2.9 20 2 19.1 2 18V15C2 13.9 2.9 13 4 13ZM6 7.5H6.01M6 16.5H6.01M10 7.5H12M10 16.5H12'
 const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
 

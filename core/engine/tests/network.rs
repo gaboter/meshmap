@@ -1,6 +1,6 @@
 mod support;
 
-use meshmap_engine::{Answer, Engine, Event, MarkerType, Now, PaintType, Query, Refusal, Role, TrackSnapshot};
+use meshmap_engine::{Answer, Engine, Event, MarkerType, Now, PaceType, PaintType, Query, Refusal, Role, TrackSnapshot};
 
 use support::{computer, Net, ALIVE, DEAD, START_MS, WOUNDED};
 
@@ -382,4 +382,82 @@ fn trail_keeps_the_colour_of_the_steps_already_made() {
         let colours: Vec<u16> = player.trail.iter().map(|piece| piece.vitals).collect();
         assert_eq!(colours, [ALIVE, WOUNDED], "телефон {phone}");
     }
+}
+
+const USUAL: PaceType = PaceType { every_secs: 30, drift_m: 10, pause_secs: 5 };
+const RARE: PaceType = PaceType { every_secs: 120, drift_m: 20, pause_secs: 10 };
+
+#[test]
+fn captain_and_server_set_the_pace_and_the_last_word_wins() {
+    let mut net = Net::new(&[0.0, 50.0, 100.0], 100.0, 0);
+    net.run(20);
+    let computer_index = net.add_computer();
+    net.plug_in(0, computer_index);
+    net.run(10);
+    let everyone_has = |net: &Net, pace| (0..4).all(|phone| net.game(phone).pace.rule == pace);
+    assert!(everyone_has(&net, USUAL) && net.game(2).pace.set_by.is_none());
+
+    net.send(1, Event::SetPace { pace: RARE });
+    net.run(5);
+    assert!(everyone_has(&net, USUAL), "рядовой боец частоту не меняет");
+
+    net.send(0, Event::SetPace { pace: RARE });
+    net.run(5);
+    assert!(everyone_has(&net, RARE));
+    let pace = net.game(2).pace;
+    assert_eq!((pace.set_by, pace.fresh_ms), (Some(net.game(0).me), 150_000));
+
+    let often = PaceType { every_secs: 15, drift_m: 3, pause_secs: 1 };
+    net.send(computer_index, Event::SetPace { pace: often });
+    net.run(5);
+    assert!(everyone_has(&net, often));
+    assert_eq!(net.game(2).pace.set_by, Some(net.game(computer_index).me));
+
+    net.send(0, Event::SetPace { pace: PaceType { every_secs: 0, ..often } });
+    net.run(5);
+    assert!(everyone_has(&net, often), "такого на экране не выбрать");
+}
+
+#[test]
+fn absent_player_gets_the_pace_when_he_returns() {
+    let mut net = Net::new(&[0.0, 50.0], 100.0, 0);
+    net.run(20);
+    net.phones[1].x = 5_000.0;
+    net.run(5);
+    net.send(0, Event::SetPace { pace: RARE });
+    net.run(5);
+    assert_eq!(net.game(1).pace.rule, USUAL);
+    net.phones[1].x = 50.0;
+    net.run(60);
+    assert_eq!(net.game(1).pace.rule, RARE);
+}
+
+#[test]
+fn pace_really_changes_how_often_places_arrive() {
+    // Боец стоит, поэтому место уходит только по сроку.
+    let arrivals = |pace| {
+        let mut net = Net::new(&[0.0, 50.0], 100.0, 0);
+        net.run(20);
+        net.send(0, Event::SetPace { pace });
+        net.run(5);
+        let mut places: Vec<_> = (0..600).map(|_| { net.run(1); net.seen_by(0, 1).place_at }).collect();
+        places.dedup();
+        places.len()
+    };
+    assert_eq!((arrivals(USUAL), arrivals(RARE)), (21, 6));
+}
+
+#[test]
+fn pace_outlives_the_player_who_set_it() {
+    let mut net = Net::new(&[0.0, 50.0, 100.0], 100.0, 0);
+    net.run(20);
+    net.send(0, Event::SetPace { pace: RARE });
+    net.run(5);
+    let old_captain = net.game(0).me;
+    net.send(0, Event::LeaveGame);
+    net.run(10);
+    let captain = (1..3).find(|phone| net.game(*phone).captain == Some(net.game(*phone).me)).unwrap();
+    net.send(captain, Event::ChangeCode { remove: Some(old_captain) });
+    net.run(10);
+    assert!((1..3).all(|phone| net.game(phone).pace.rule == RARE));
 }

@@ -82,7 +82,7 @@ class RustEngineTest {
 
         val now = System.currentTimeMillis()
         fox.send(Event.LinkRssi(link = 1, rssi = -50))
-        fox.send(Event.Fix(1.0, 2.0, heading = 90.0, course = 90.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = now))
+        fox.send(Event.Fix(1.0, 2.0, course = 90.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = now))
         fox.send(Event.SetVitals(Vitals.WOUNDED))
         fox.send(Event.PlaceMarker(1.001, 2.001, MarkerKind.Sniper, lifetimeSecs = 900))
         raven.send(Event.WatchTrail(fox.game.me, on = true))
@@ -133,6 +133,27 @@ class RustEngineTest {
         assertEquals(listOf(Vitals.Wounded), fox.engine.snapshot().removedButtons)
         fox.send(Event.RestoreButton(Vitals.WOUNDED))
         assertEquals(standard, fox.engine.snapshot().buttons)
+    }
+
+    @Test
+    fun `captain sets the pace for everybody`() {
+        val raven = Phone("Ворон")
+        val fox = Phone("Лис")
+        raven.send(Event.CreateSquad("Северный", durationSecs = 86_400))
+        fox.send(Event.JoinSquad(raven.game.code))
+        link(raven, fox)
+        run(20, raven, fox)
+        val usual = fox.game.pace.rule
+
+        // Меняем по одному числу: два других равны обычным и всё равно должны дойти.
+        listOf(usual.copy(everySecs = 25), usual.copy(driftM = 5), usual.copy(pauseSecs = 3), usual).forEach { pace ->
+            raven.send(Event.SetPace(pace))
+            run(20, raven, fox)
+            assertEquals(pace, raven.game.pace.rule)
+            assertEquals(pace to raven.game.me, fox.game.pace.run { rule to setBy })
+        }
+        fox.send(Event.SetPace(usual.copy(everySecs = 60)))
+        assertEquals(usual, fox.game.pace.rule, "частоту меняет только капитан")
     }
 
     @Test
@@ -210,7 +231,7 @@ class RustEngineTest {
         val phone = Phone("Кедр")
         phone.send(Event.OpenSolo)
         phone.send(Event.RecordTrack(on = true))
-        phone.send(Event.Fix(1.0, 2.0, heading = 0.0, course = 0.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = null))
+        phone.send(Event.Fix(1.0, 2.0, course = 0.0, speed = 1.0, accuracy = 4.0, gpsTimeMs = null))
         phone.send(Event.SetVitals(Vitals.WOUNDED))
         assertNotNull(phone.engine.snapshot().recording.startedAt)
         phone.send(Event.LeaveGame)

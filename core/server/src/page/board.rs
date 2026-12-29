@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use meshmap_engine::{GameSnapshot, LinkState, MarkerSnapshot, PaintType, Place, PlayerSnapshot, TrailSnapshot, VitalsSnapshot};
+use meshmap_engine::{GameSnapshot, LinkState, MarkerSnapshot, PaceSnapshot, PaintType, Place, PlayerSnapshot, TrailSnapshot, VitalsSnapshot};
 use qrcode::{Color, EcLevel, QrCode};
 use serde::Serialize;
 use tokio::sync::watch;
@@ -14,8 +14,6 @@ use crate::system::computer_name;
 
 /// Чаще человек всё равно не заметит.
 const PAUSE: Duration = Duration::from_millis(250);
-/// Кто молчит дольше, тот не на связи. Стоящий телефон отзывается раз в 30 секунд.
-const SILENCE_MS: u64 = 60_000;
 
 /// Разделы состояния, уже готовые к отправке. Собираются один раз на все открытые вкладки.
 pub type Sections = BTreeMap<&'static str, Arc<str>>;
@@ -60,6 +58,7 @@ struct GameView<'a> {
     solo: bool,
     me: u32,
     captain: Option<u32>,
+    pace: PaceSnapshot,
     locked_out: bool,
     trails_on: bool,
     players: Vec<PlayerView<'a>>,
@@ -85,7 +84,7 @@ struct PlayerView<'a> {
     vitals: &'a VitalsSnapshot,
     vitals_since: Option<u64>,
     place: Option<Place>,
-    heading: Option<f64>,
+    course: Option<f64>,
     speed: f64,
     accuracy: f64,
     place_at: Option<u64>,
@@ -206,7 +205,7 @@ impl Board {
         let now = unix_ms();
         let view = |player: &'a PlayerSnapshot| {
             // Без единого подключённого телефона новостей по Bluetooth ждать не от кого.
-            let heard = now.saturating_sub(player.last_heard) < SILENCE_MS && !connected.is_empty();
+            let heard = now.saturating_sub(player.last_heard) < game.pace.fresh_ms && !connected.is_empty();
             let way = match () {
                 () if connected.contains(&player.id) => Some(Way::Server),
                 () if heard => Some(Way::Bluetooth),
@@ -219,7 +218,7 @@ impl Board {
                 vitals: &player.vitals,
                 vitals_since: player.vitals_since,
                 place: player.place,
-                heading: player.heading,
+                course: player.course,
                 speed: player.speed,
                 accuracy: player.accuracy,
                 place_at: player.place_at,
@@ -236,6 +235,7 @@ impl Board {
             solo: game.solo,
             me: game.me,
             captain: game.captain,
+            pace: game.pace,
             locked_out: game.locked_out,
             trails_on: game.trails_on,
             players: game.players.iter().filter(|player| !player.server && player.id != game.me).map(view).collect(),

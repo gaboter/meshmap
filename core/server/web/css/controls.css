@@ -64,6 +64,21 @@ input::placeholder { color: var(--secondary); opacity: 1 }
 .card .head .words { flex: 1; min-width: 0 }
 .card h2 { font: var(--title) }
 
+/* Ползунок со ступенями. */
+.steps { position: relative; display: flex; height: 76px; flex: none; padding: 0 8px; border-radius: var(--radius); background: var(--raised); cursor: pointer; touch-action: none }
+.steps::before { content: ''; position: absolute; top: 26px; height: 4px; inset-inline: calc(8px + (100% - 16px) / var(--count) / 2); background: var(--pressed) }
+.steps span { position: relative; flex: 1; padding-top: 43px; font: var(--caption); color: var(--secondary); text-align: center; white-space: nowrap }
+.steps span::before { content: ''; position: absolute; left: calc(50% - 2px); top: 22px; width: 4px; height: 12px; border-radius: 2px; background: var(--secondary) }
+.steps span.on { visibility: hidden }
+.steps b {
+  position: absolute; top: 14px; left: calc(8px + (100% - 16px) / var(--count) * (var(--at) + .5) - 24px); width: 48px; height: 48px; display: grid; place-items: center;
+  border-radius: var(--radius); background: var(--active); color: var(--on-active); font: var(--button); transition: left .15s;
+}
+.who { color: var(--secondary); flex: none }
+.block { display: grid; gap: 2px; flex: none; padding-top: 4px }
+.block b { font-weight: 600 }
+.remark { font: var(--caption); font-weight: 400; color: var(--secondary) }
+
 .qr { display: block; max-width: 100%; height: auto; align-self: center; border-radius: 8px; background: #fff; flex: none }
 .progress { position: absolute; inset: auto 0 0; height: 4px; border-radius: 0 0 var(--radius) var(--radius); background: var(--pressed); overflow: hidden }
 .progress i { display: block; height: 100%; background: var(--active); transition: width .3s }

@@ -14,10 +14,12 @@ export const state = {
   /** Когда связь пропала. */
   lostAt: null,
   tab: 'players',
-  /** Экран внутри вкладки: 'tunnel', 'map', 'place'. */
+  /** Экран внутри вкладки: 'pace', 'tunnel', 'map', 'place'. */
   page: null,
   /** Карта, которую смотрят или двигают. */
   map: null,
+  /** Частота обмена, которую правят, но ещё не раздали: `{ over, rule }`, где `over` это `setAt` прежней. */
+  paceDraft: null,
   /** Кто выбран на карте: `{ player }` или `{ marker }`. */
   selected: null,
   /** Экран до входа в отряд: `null`, 'new' или 'games'. */
@@ -58,7 +60,7 @@ export function change(patch) {
 export const onChange = listener => listeners.add(listener)
 
 /** Открывает вкладку с её первого экрана. */
-export const openTab = (tab, more) => change({ tab, page: null, map: null, search: '', found: null, selected: null, layers: false, ...more })
+export const openTab = (tab, more) => change({ tab, page: null, paceDraft: null, map: null, search: '', found: null, selected: null, layers: false, ...more })
 
 let hiding
 /** Короткое сообщение над картой. */

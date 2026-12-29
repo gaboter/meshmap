@@ -20,31 +20,21 @@ internal class Compass(
     private val onPose: (Pose, seconds: Double) -> Unit,
 ) : SensorEventListener {
 
-    enum class Pace(val periodUs: Int) {
-        /** Карта на экране, стрелка должна идти за телефоном плавно. */
-        Smooth(60_000),
-
-        /** Телефон убран. Человек не успевает развернуться между двумя показаниями, а батарея целее. */
-        Sparing(200_000),
-    }
-
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val displays = context.getSystemService(DisplayManager::class.java)
     private val sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
-    private var pace: Pace? = null
+    private var running = false
     private var measuredNs = 0L
     private var heardAt: Long? = null
 
     /** Датчика нет, или система перестала его слушать. */
     val isSilent get() = heardAt.let { it == null || SystemClock.elapsedRealtime() - it > SILENCE_MS }
 
-    /** `null`: компас не нужен. */
-    fun run(next: Pace?) {
-        if (pace == next || sensor == null) return
-        pace = next
-        sensors.unregisterListener(this)
-        if (next != null) sensors.registerListener(this, sensor, next.periodUs, handler)
+    fun run(needed: Boolean) {
+        if (running == needed || sensor == null) return
+        running = needed
+        if (needed) sensors.registerListener(this, sensor, PERIOD_US, handler) else sensors.unregisterListener(this)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -58,6 +48,8 @@ internal class Compass(
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 
     private companion object {
+        /** Чтобы стрелка шла за телефоном плавно. */
+        const val PERIOD_US = 60_000
         const val SILENCE_MS = 3_000L
     }
 }

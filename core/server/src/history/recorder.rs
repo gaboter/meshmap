@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use meshmap_engine::{GameSnapshot, PaintType, PlayerSnapshot, VitalsSnapshot};
+use meshmap_engine::{GameSnapshot, PaceSnapshot, PaintType, PlayerSnapshot, VitalsSnapshot};
 use rusqlite::{params, Connection, Result};
 
 use super::{connect, paint_to_text};
@@ -11,6 +11,8 @@ use crate::journal::{self, Part};
 pub struct Recorder {
     base: Connection,
     game: i64,
+    /// Когда задали частоту обмена, которая уже записана.
+    pace_at: Option<u64>,
     known: HashMap<u32, Known>,
 }
 
@@ -24,7 +26,7 @@ struct Known {
 
 impl Recorder {
     pub fn open(path: &Path) -> Result<Self> {
-        Ok(Self { base: connect(path)?, game: 0, known: HashMap::new() })
+        Ok(Self { base: connect(path)?, game: 0, pace_at: None, known: HashMap::new() })
     }
 
     pub fn record(&mut self, game: &GameSnapshot) {
@@ -33,6 +35,7 @@ impl Recorder {
         }
         if self.game != game.id {
             self.game = game.id;
+            self.pace_at = None;
             self.known.clear();
         }
         let news: Vec<_> = game
@@ -42,18 +45,24 @@ impl Recorder {
             .map(|player| (player, Known::from(player)))
             .filter(|(player, now)| self.known.get(&player.id) != Some(now))
             .collect();
-        if news.is_empty() {
+        if news.is_empty() && game.pace.set_at == self.pace_at {
             return;
         }
-        match self.save(&news) {
-            Ok(()) => self.known.extend(news.into_iter().map(|(player, now)| (player.id, now))),
+        match self.save(&news, &game.pace) {
+            Ok(()) => {
+                self.pace_at = game.pace.set_at;
+                self.known.extend(news.into_iter().map(|(player, now)| (player.id, now)));
+            }
             Err(error) => journal::error(Part::Server, "history_not_saved", "История не записалась", &[("why", &error)]),
         }
     }
 
-    fn save(&mut self, news: &[(&PlayerSnapshot, Known)]) -> Result<()> {
+    fn save(&mut self, news: &[(&PlayerSnapshot, Known)], pace: &PaceSnapshot) -> Result<()> {
         let game = self.game;
         let work = self.base.transaction()?;
+        if let Some(since) = pace.set_at.filter(|_| pace.set_at != self.pace_at) {
+            work.execute("INSERT OR REPLACE INTO paces VALUES (?1, ?2, ?3)", params![game, since as i64, pace.fresh_ms / 1000])?;
+        }
         for (player, now) in news {
             let before = self.known.get(&player.id);
             if before.is_none_or(|before| (&before.callsign, before.color) != (&now.callsign, now.color)) {
@@ -67,14 +76,14 @@ impl Recorder {
                     .execute(params![game, player.id, vitals.id, vitals.title, vitals.sign, paint_to_text(vitals.paint)])?;
             }
             if let (Some(at), Some(place), true) = (player.place_at, player.place, before.is_none_or(|before| before.place_at != now.place_at)) {
-                let heading = player.heading.map(|heading| heading.rem_euclid(360.0).round() as i16);
+                let course = player.course.map(|course| course.rem_euclid(360.0).round() as i16);
                 work.prepare_cached("INSERT OR IGNORE INTO points VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?.execute(params![
                     game,
                     at as i64,
                     player.id,
                     (place.lat * 1e7).round() as i32,
                     (place.lon * 1e7).round() as i32,
-                    heading,
+                    course,
                     (player.speed * 100.0).round() as u16,
                     (player.accuracy * 10.0).round() as u16,
                 ])?;
@@ -97,7 +106,7 @@ impl From<&PlayerSnapshot> for Known {
 
 #[cfg(test)]
 mod tests {
-    use meshmap_engine::{standard_vitals, Place};
+    use meshmap_engine::{standard_vitals, PaceType, Place};
 
     use super::super::History;
     use super::*;
@@ -114,7 +123,6 @@ mod tests {
             vitals: standard_vitals().nth(vitals).unwrap(),
             vitals_since: Some(since),
             place: Some(Place { lat, lon: 30.0 }),
-            heading: None,
             course: None,
             speed: 1.25,
             accuracy: 5.0,
@@ -127,6 +135,7 @@ mod tests {
     }
 
     fn game(player: PlayerSnapshot) -> GameSnapshot {
+        let rule = PaceType { every_secs: 30, drift_m: 10, pause_secs: 5 };
         GameSnapshot {
             id: 1,
             name: "Отряд".into(),
@@ -136,6 +145,7 @@ mod tests {
             server: None,
             me: 1,
             captain: None,
+            pace: PaceSnapshot { rule, fresh_ms: 60_000, set_by: None, set_at: None },
             locked_out: false,
             trails_on: false,
             my_trail_on: false,
@@ -198,6 +208,25 @@ mod tests {
         let history = History::open(&path).unwrap();
         let day = history.read(1, 0, DAY as i64).unwrap();
         assert_eq!((day.track(7).color, day.track(263).color), (own, PaintType::Ready { number: 3 }));
+
+        drop((recorder, history));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn pace_is_kept_from_the_moment_it_was_set() {
+        let folder = std::env::temp_dir().join(format!("meshmap-paces-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("history.db");
+        let mut recorder = Recorder::open(&path).unwrap();
+        let mut game = game(player(HOUR, 60.0, 0, HOUR));
+        for (set_at, fresh_ms) in [(None, 60_000), (Some(2 * HOUR), 330_000), (Some(2 * HOUR), 330_000), (Some(DAY), 60_000)] {
+            game.pace = PaceSnapshot { fresh_ms, set_at, ..game.pace };
+            recorder.record(&game);
+        }
+        let history = History::open(&path).unwrap();
+        assert_eq!(history.read(1, 0, DAY as i64).unwrap().paces(), [(2 * HOUR as i64, 330)]);
+        assert_eq!(history.read(1, DAY as i64, 2 * DAY as i64).unwrap().paces().len(), 2);
 
         drop((recorder, history));
         std::fs::remove_dir_all(folder).unwrap();

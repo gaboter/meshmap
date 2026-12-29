@@ -5,7 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use meshmap_engine::{Answer, Event, MarkerType, Query as Question};
+use meshmap_engine::{Answer, Event, MarkerType, PaceType, Query as Question};
 use serde::Deserialize;
 
 use super::Page;
@@ -106,6 +106,7 @@ pub enum Play {
     ProlongMarker { author: u32, slot: u16, by_secs: u32 },
     WatchTrail { player: u32, on: bool },
     WatchTrails { on: bool },
+    SetPace { pace: PaceType },
 }
 
 pub async fn game(State(page): State<Page>, Json(play): Json<Play>) -> Done {
@@ -115,6 +116,7 @@ pub async fn game(State(page): State<Page>, Json(play): Json<Play>) -> Done {
         Play::ProlongMarker { author, slot, by_secs } => Event::ProlongMarker { author, slot, by_secs },
         Play::WatchTrail { player, on } => Event::WatchTrail { player, on },
         Play::WatchTrails { on } => Event::WatchTrails { on },
+        Play::SetPace { pace } => Event::SetPace { pace },
     };
     page.app.core.request(event).await?;
     DONE

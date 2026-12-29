@@ -10,12 +10,12 @@ import { Layers } from './layers.js'
 import { FullCode } from './link.js'
 import { Maps } from './maps.js'
 import { findMarker, MarkerCard, Wheel } from './markers.js'
-import { PlayerCard, Players } from './players.js'
+import { PlayerCard, Squad } from './players.js'
 import { Server, StopDialog } from './server.js'
 import { Start } from './start.js'
 import { isRestarting } from './update.js'
 
-const TABS = [['players', 'Игроки', 'people', Players], ['history', 'История', 'history', History], ['maps', 'Карты', 'map', Maps],
+const TABS = [['players', 'Отряд', 'people', Squad], ['history', 'История', 'history', History], ['maps', 'Карты', 'map', Maps],
   ['server', 'Сервер', 'server', Server]]
 
 /** Дольше этого программа после обновления не запускается. */

@@ -33,8 +33,8 @@ class GazeTest {
         return Pose(FloatArray(9) { listOf(x, y, screen)[it % 3][it / 3].toFloat() }, top)
     }
 
-    private fun hold(pose: Pose, watched: Boolean = true, course: Double? = null, seconds: Double = 0.1, declination: Double = 0.0) =
-        gaze.turned(pose, seconds, declination, watched, course)
+    private fun hold(pose: Pose, course: Double? = null, seconds: Double = 0.1, declination: Double = 0.0) =
+        gaze.turned(pose, seconds, declination, course)
 
     private fun assertLooks(expected: Double, within: Double = 1.0) =
         assertEquals(0.0, turnBetween(expected, assertNotNull(gaze.degrees)), within, "смотрит на ${gaze.degrees}")
@@ -56,8 +56,8 @@ class GazeTest {
     fun folding_the_phone_to_the_chest_does_not_turn_the_arrow() {
         val lifted = (0..110 step 5) + (110 downTo 0 step 5)
         val dropped = 0 downTo -110 step 5
-        for (way in listOf(lifted, dropped)) for (watched in listOf(true, false)) for (tilt in way) {
-            hold(pose(200.0, tilt.toDouble(), Edge.Right), watched)
+        for (way in listOf(lifted, dropped)) for (tilt in way) {
+            hold(pose(200.0, tilt.toDouble(), Edge.Right))
             assertLooks(200.0)
         }
     }
@@ -65,7 +65,7 @@ class GazeTest {
     @Test
     fun fighter_with_the_phone_on_the_chest_turns_the_arrow() {
         hold(pose(10.0, 20.0))
-        for (body in 10..190 step 10) hold(pose(body.toDouble(), 90.0), watched = false)
+        for (body in 10..190 step 10) hold(pose(body.toDouble(), 90.0))
         assertLooks(190.0)
     }
 
@@ -73,16 +73,16 @@ class GazeTest {
     @Test
     fun steps_correct_the_phone_in_a_pouch() {
         hold(pose(0.0, 30.0))
-        hold(pose(140.0, -100.0), watched = false)
-        repeat(200) { hold(pose(140.0, -100.0), watched = false, course = 0.0) }
+        hold(pose(140.0, -100.0))
+        repeat(200) { hold(pose(140.0, -100.0), course = 0.0) }
         assertLooks(0.0, within = 3.0)
-        for (body in 140..230 step 10) hold(pose(body.toDouble(), -100.0), watched = false)
+        for (body in 140..230 step 10) hold(pose(body.toDouble(), -100.0))
         assertLooks(90.0, within = 3.0)
     }
 
     @Test
     fun phone_taken_out_is_right_within_a_second() {
-        repeat(5) { hold(pose(0.0, -100.0), watched = false, course = 270.0) }
+        repeat(5) { hold(pose(0.0, -100.0), course = 270.0) }
         repeat(8) { hold(pose(90.0, 40.0)) }
         assertLooks(90.0, within = 1.5)
     }
@@ -101,9 +101,8 @@ class GazeTest {
 
     @Test
     fun nothing_is_known_until_the_phone_is_seen_or_carried_somewhere() {
-        assertNull(hold(pose(10.0, 90.0), watched = false))
-        assertNull(hold(pose(10.0, 90.0), watched = true))
-        assertNotNull(hold(pose(10.0, 90.0), watched = false, course = 80.0))
+        assertNull(hold(pose(10.0, 90.0)))
+        assertNotNull(hold(pose(10.0, 90.0), course = 80.0))
         assertLooks(80.0)
     }
 }

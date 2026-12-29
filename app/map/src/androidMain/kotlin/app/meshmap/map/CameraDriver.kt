@@ -3,6 +3,7 @@ package app.meshmap.map
 import app.meshmap.engine.Place
 import app.meshmap.geo.Bounds
 import app.meshmap.geo.Viewport
+import app.meshmap.geo.turnBetween
 import kotlin.math.max
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -78,10 +79,19 @@ internal class CameraDriver(
     /** Ведёт карту за мной и, если это включено, поворачивает её за взглядом. */
     suspend fun follow(self: MapSelf?) {
         if (self != null && camera.follow == Follow.Heading) {
-            self.heading.collect { follow(self.place, bearing = it ?: map.cameraPosition.bearing) }
+            self.heading.collect { follow(self.place, bearing = steady(it)) }
         } else {
             follow(self?.place, bearing = 0.0)
         }
+    }
+
+    /**
+     * Куда повернуть карту за взглядом. Если только дрогнула рука или взгляд неизвестен, карта стоит:
+     * иначе анимация не кончалась бы, пока телефон в руках, и он бы грелся.
+     */
+    private fun steady(gaze: Double?): Double {
+        val now = map.cameraPosition.bearing
+        return if (gaze == null || turnBetween(now, gaze) < STEADY_HAND) now else gaze
     }
 
     private fun follow(place: Place?, bearing: Double) {

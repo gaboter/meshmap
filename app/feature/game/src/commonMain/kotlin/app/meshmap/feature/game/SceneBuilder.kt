@@ -11,6 +11,7 @@ import app.meshmap.engine.Marker
 import app.meshmap.engine.Paint
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
+import app.meshmap.engine.SquadPace
 import app.meshmap.engine.TrailPiece
 import app.meshmap.engine.Vitals
 import app.meshmap.geo.Viewport
@@ -21,9 +22,6 @@ import app.meshmap.map.MapScene
 import app.meshmap.map.MapTrail
 import app.meshmap.map.MapUnit
 import app.meshmap.map.MarkerIcon
-
-/** Старше этого капля становится пустой: место могло измениться. */
-internal const val FRESH_MS = 60_000L
 
 /** Бойцы ближе этого друг к другу на экране сливаются в один круг, точек. */
 private const val GROUP_DISTANCE = 24.0
@@ -45,7 +43,7 @@ internal fun buildScene(state: GameState, gaze: Double?, view: Viewport?, select
         background = state.settings.background,
         drawings = state.maps.map { it.drawing },
         opacities = state.maps.associate { it.drawing to it.opacity },
-        units = single.map { (seen) -> unit(seen, now, state.settings.showCallsigns, colors) } + listOfNotNull(selfUnit(state, gaze, game)),
+        units = single.map { (seen) -> unit(seen, now, game.pace, state.settings.showCallsigns, colors) } + listOfNotNull(selfUnit(state, gaze, game)),
         groups = crowded.map(::group),
         markers = game.markers
             .filter { state.settings.showOthersMarkers || it.author == game.me }
@@ -89,21 +87,22 @@ private fun severity(vitals: Vitals) = when (vitals.id) {
     else -> 1
 }
 
-private fun unit(seen: Seen, now: Long, withLabel: Boolean, colors: Palette): MapUnit {
+private fun unit(seen: Seen, now: Long, pace: SquadPace, withLabel: Boolean, colors: Palette): MapUnit {
     val (player, place) = seen
     return MapUnit(
         id = player.id,
         place = place,
-        heading = player.heading,
+        // Взгляд пришёл бы с опозданием до половины минуты, а курс обновляется, как только боец свернул.
+        heading = player.course,
         label = player.callsign?.takeIf { withLabel && it.isNotBlank() }?.let { MapLabel(it, colors.label(player.vitals)) },
         paint = player.color,
         vitals = player.vitals,
-        old = player.isOld(now),
+        old = player.isOld(now, pace),
     )
 }
 
-/** О бойце давно ничего не слышно: место могло измениться. */
-internal fun Player.isOld(now: Long): Boolean = now - (placeAt ?: 0) >= FRESH_MS
+/** О бойце давно ничего не слышно: место могло измениться. Капля становится пустой. */
+internal fun Player.isOld(now: Long, pace: SquadPace): Boolean = now - (placeAt ?: 0) >= pace.freshMs
 
 /** Позывной выделяется, только когда нужна помощь: на своих цветах его было бы не прочитать. */
 private fun Palette.label(vitals: Vitals): Color =

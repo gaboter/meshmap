@@ -20,6 +20,7 @@ pub use recorder::Recorder;
 const DAY_MS: i64 = 24 * 3600 * 1000;
 
 /// Точки лежат по времени: день любой длины читается подряд, без поиска по всей базе.
+/// В `heading` лежит курс: столбец назвали раньше, чем взгляд перестали передавать.
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS players (
     game INTEGER NOT NULL, player INTEGER NOT NULL, callsign TEXT NOT NULL, paint TEXT,
@@ -39,6 +40,10 @@ CREATE TABLE IF NOT EXISTS looks (
     game INTEGER NOT NULL, player INTEGER NOT NULL, vitals INTEGER NOT NULL,
     title TEXT NOT NULL, sign INTEGER NOT NULL, paint TEXT NOT NULL,
     PRIMARY KEY (game, player, vitals)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS paces (
+    game INTEGER NOT NULL, since INTEGER NOT NULL, fresh INTEGER NOT NULL,
+    PRIMARY KEY (game, since)
 ) WITHOUT ROWID;";
 
 /// Одна точка в том виде, в каком лежит в базе: градусы ×10⁷, сантиметры в секунду, дециметры.
@@ -47,7 +52,8 @@ pub struct Point {
     pub at: i64,
     pub lat: i32,
     pub lon: i32,
-    pub heading: Option<i16>,
+    /// Куда человек шёл, градусы от севера.
+    pub course: Option<i16>,
     pub speed: u16,
     pub accuracy: u16,
 }
@@ -97,7 +103,9 @@ impl History {
     /// Всё, что было с `from` до `to`.
     pub fn read(&self, game: i64, from: i64, to: i64) -> Result<Day> {
         let base = self.0.lock().unwrap();
-        let mut day = Day::new(from);
+        let mut paces = base.prepare("SELECT since, fresh FROM paces WHERE game = ?1 AND since < ?2 ORDER BY since")?;
+        let paces = paces.query_map([game, to], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_>>()?;
+        let mut day = Day::new(from, paces);
 
         let mut players = base.prepare("SELECT player, callsign, paint FROM players WHERE game = ?1")?;
         let mut looks = base.prepare("SELECT vitals, title, sign, paint FROM looks WHERE game = ?1 AND player = ?2")?;
@@ -132,7 +140,7 @@ impl History {
         let mut rows = points.query(params![game, from, to])?;
         while let Some(row) = rows.next()? {
             let (at, lat, lon) = (row.get(1)?, row.get(2)?, row.get(3)?);
-            day.add_point(row.get(0)?, Point { at, lat, lon, heading: row.get(4)?, speed: row.get(5)?, accuracy: row.get(6)? });
+            day.add_point(row.get(0)?, Point { at, lat, lon, course: row.get(4)?, speed: row.get(5)?, accuracy: row.get(6)? });
         }
         Ok(day)
     }

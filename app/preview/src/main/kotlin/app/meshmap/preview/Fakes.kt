@@ -135,15 +135,15 @@ val manyButtons = standard + listOf(
 )
 
 private val squad = listOf(
-    Player(ME, "Ворон", vitals = Vitals.Alive, place = HOME, heading = 40.0, placeAt = soon, lastHeard = now),
-    Player(2, "Кедр", color = UnitColor.Pink.paint, vitals = Vitals.Alive, place = at(-160, 210), heading = 90.0, placeAt = soon, lastHeard = now, link = LinkState.Good,
+    Player(ME, "Ворон", vitals = Vitals.Alive, place = HOME, course = 40.0, placeAt = soon, lastHeard = now),
+    Player(2, "Кедр", color = UnitColor.Pink.paint, vitals = Vitals.Alive, place = at(-160, 210), course = 90.0, placeAt = soon, lastHeard = now, link = LinkState.Good,
         trailOn = true, trail = listOf(TrailPiece(Vitals.ALIVE, points = listOf(at(-300, 60), at(-240, 90), at(-200, 180), at(-160, 210))))),
-    Player(3, "Лис", color = UnitColor.Azure.paint, vitals = Vitals.Wounded, vitalsSince = now - 4 * MINUTE, place = at(120, 260), heading = 0.0, placeAt = soon,
+    Player(3, "Лис", color = UnitColor.Azure.paint, vitals = Vitals.Wounded, vitalsSince = now - 4 * MINUTE, place = at(120, 260), course = 0.0, placeAt = soon,
         lastHeard = now, link = LinkState.Weak),
-    Player(4, "Бор", color = UnitColor.Violet.paint, vitals = Vitals.Dead, vitalsSince = now - 11 * MINUTE, place = at(-90, -150), heading = 0.0, placeAt = soon,
+    Player(4, "Бор", color = UnitColor.Violet.paint, vitals = Vitals.Dead, vitalsSince = now - 11 * MINUTE, place = at(-90, -150), course = 0.0, placeAt = soon,
         lastHeard = now - MINUTE),
-    Player(5, "Гром", color = UnitColor.Blue.paint, vitals = Vitals.Alive, place = at(210, -60), heading = 200.0, placeAt = now - 9 * MINUTE, lastHeard = now - 9 * MINUTE),
-    Player(6, "Очень длинный позывной", color = Paint.Own(0x7E9A2A), vitals = rest, vitalsSince = now - 4 * MINUTE, place = at(60, 420), heading = null, placeAt = soon, lastHeard = now),
+    Player(5, "Гром", color = UnitColor.Blue.paint, vitals = Vitals.Alive, place = at(210, -60), course = 200.0, placeAt = now - 9 * MINUTE, lastHeard = now - 9 * MINUTE),
+    Player(6, "Очень длинный позывной", color = Paint.Own(0x7E9A2A), vitals = rest, vitalsSince = now - 4 * MINUTE, place = at(60, 420), course = null, placeAt = soon, lastHeard = now),
     Player(7, null, vitals = Vitals.Alive, lastHeard = now - 65 * MINUTE),
 )
 
@@ -162,7 +162,7 @@ val crowd = game.copy(
     captain = 20,
     players = squad + (8L..40L).map {
         Player(it, "Боец $it", Paint.Ready(it.toInt()), vitals = standard[(it % 3).toInt()], vitalsSince = now,
-            place = at((it * 17 % 300 - 150).toInt(), (it * 41 % 600 - 300).toInt()), heading = it * 30.0, placeAt = soon, lastHeard = now,
+            place = at((it * 17 % 300 - 150).toInt(), (it * 41 % 600 - 300).toInt()), course = it * 30.0, placeAt = soon, lastHeard = now,
             link = LinkState.Good.takeIf { _ -> it % 4 == 0L })
     },
 )
@@ -172,7 +172,7 @@ val palette = game.copy(
     players = squad.take(1) + UnitColor.entries.map { color ->
         val turn = color.ordinal * 24.0
         val far = 45 + color.ordinal % 3 * 85
-        Player(100L + color.ordinal, color.title, color.paint, vitals = Vitals.Alive, heading = turn.takeIf { color.ordinal % 5 != 4 },
+        Player(100L + color.ordinal, color.title, color.paint, vitals = Vitals.Alive, course = turn.takeIf { color.ordinal % 5 != 4 },
             place = at((sin(Math.toRadians(turn)) * far).toInt(), (cos(Math.toRadians(turn)) * far).toInt()),
             placeAt = if (color.ordinal % 7 == 6) now - 9 * MINUTE else soon, lastHeard = now,
             trailOn = true, trail = listOf(TrailPiece(Vitals.ALIVE, points = listOf(at((sin(Math.toRadians(turn)) * far * 1.4).toInt(), (cos(Math.toRadians(turn)) * far * 1.4).toInt())))))

@@ -163,7 +163,7 @@ public class DeviceSession(
     /** Место, оставшееся с прошлого раза, соседям не отправляем. */
     private fun onFix(fix: GpsFix) {
         if (navigator.state.value !is GpsState.Found) return
-        dispatch(Event.Fix(fix.lat, fix.lon, navigator.heading.value, fix.course, fix.speed, fix.accuracy, fix.gpsTimeMs))
+        dispatch(Event.Fix(fix.lat, fix.lon, fix.course, fix.speed, fix.accuracy, fix.gpsTimeMs))
     }
 
     private fun dispatch(event: Event): Outcome? =

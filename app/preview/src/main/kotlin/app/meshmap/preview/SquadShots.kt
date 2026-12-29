@@ -11,9 +11,11 @@ import app.meshmap.design.UnitColor
 import app.meshmap.design.VitalsIcon
 import app.meshmap.engine.Game
 import app.meshmap.engine.GameCard
+import app.meshmap.engine.Pace
 import app.meshmap.engine.Paint
 import app.meshmap.engine.Player
 import app.meshmap.engine.Recording
+import app.meshmap.engine.SquadPace
 import app.meshmap.engine.Vitals
 import app.meshmap.feature.entry.CallsignScreen
 import app.meshmap.feature.entry.CodeProblem
@@ -33,6 +35,7 @@ import app.meshmap.feature.settings.EditButtonScreen
 import app.meshmap.feature.settings.HelpDialog
 import app.meshmap.feature.settings.InterfaceScreen
 import app.meshmap.feature.settings.OwnColorScreen
+import app.meshmap.feature.settings.PaceScreen
 import app.meshmap.feature.settings.PlayersScreen
 import app.meshmap.feature.settings.Section
 import app.meshmap.feature.settings.SectionNotes
@@ -59,6 +62,7 @@ private val longNotes = SectionNotes("Полигон у Приозерска, о
 private val computer = Player(50, "Штаб", server = true, vitals = Vitals.Alive, lastHeard = now)
 private val led = game.copy(players = game.players + computer)
 private val followed = crowd.copy(players = crowd.players + computer)
+private val often = SquadPace(Pace(20, 5, 3), freshMs = 60_000, setBy = computer.id, setAt = now - 2 * 3_600_000)
 private val alone = game.copy(players = game.players.take(1))
 private val pictures = FakeKits.kit.value.own.associate { it.id to checkNotNull(loadPicture(samplePicture, 128)) }
 
@@ -88,7 +92,9 @@ private fun entryShots(landscape: Boolean): List<Shot> {
 
 private fun settingsShots(landscape: Boolean): List<Shot> {
     val color = if (landscape) Offset(650f, 46f) else Offset(200f, 400f)
-    val leave = if (landscape) Offset(650f, 122f) else Offset(200f, 480f)
+    val leave = if (landscape) Offset(650f, 198f) else Offset(200f, 564f)
+    val often20 = if (landscape) Offset(530f, 60f) else Offset(85f, 160f)
+    val applyAll = if (landscape) Offset(150f, 345f) else Offset(200f, 800f)
     val list = if (landscape) Offset(600f, 250f) else Offset(140f, 250f)
     val player = if (landscape) Offset(420f, 130f) else Offset(160f, 270f)
     return listOf(
@@ -123,6 +129,13 @@ private fun settingsShots(landscape: Boolean): List<Shot> {
         Shot("squad-long", scale = 130) { Squad(followed) },
         Shot("squad-color", tap = color) { Squad(led) },
         Shot("squad-leave", tap = leave) { Squad(led) },
+        Shot("pace") { SquadPaceScreen(led.copy(pace = often.copy(rule = Pace()))) },
+        Shot("pace-changed", tap = often20) { SquadPaceScreen(led) },
+        Shot("pace-large", scale = 130, tap = often20) { SquadPaceScreen(led.copy(pace = often)) },
+        // Ширина 360, как у старых телефонов.
+        Shot("pace-narrow", scale = 109) { SquadPaceScreen(led.copy(pace = often)) },
+        Shot("pace-sent", tap = often20, then = applyAll) { SquadPaceScreen(led) },
+        Shot("pace-member") { SquadPaceScreen(led.copy(captain = 3, pace = often.copy(setBy = 3))) },
         Shot("code") { SquadCodeScreen(led, {}, nothing, nothing) },
         Shot("code-member") { SquadCodeScreen(followed, {}, nothing, nothing) },
         Shot("players") { PlayersScreen(led, {}, nothing) },
@@ -224,7 +237,13 @@ private fun Interface() {
 private fun Squad(game: Game, server: ServerStatus? = null, color: Paint = UnitColor.Teal.paint) {
     var settings by remember { mutableStateOf(UserSettings(color = color)) }
     val status = remember { MutableStateFlow(server) }
-    SquadScreen(game, "Ворон", settings, status, { settings = it }, nothing, nothing, nothing, nothing, nothing, nothing, nothing)
+    SquadScreen(game, "Ворон", settings, status, { settings = it }, nothing, nothing, nothing, nothing, nothing, nothing, nothing, nothing)
+}
+
+@Composable
+private fun SquadPaceScreen(start: Game) {
+    var game by remember { mutableStateOf(start) }
+    PaceScreen(game, { game = game.copy(pace = SquadPace(it, setBy = game.me, setAt = now)) }, nothing)
 }
 
 @Composable

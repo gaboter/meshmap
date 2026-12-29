@@ -75,6 +75,7 @@ import app.meshmap.feature.server.ServerViewModel
 import app.meshmap.feature.settings.EditButtonScreen
 import app.meshmap.feature.settings.InterfaceScreen
 import app.meshmap.feature.settings.OwnColorScreen
+import app.meshmap.feature.settings.PaceScreen
 import app.meshmap.feature.settings.PlayersScreen
 import app.meshmap.feature.settings.Section
 import app.meshmap.feature.settings.SectionNotes
@@ -113,6 +114,7 @@ private sealed interface Route {
     @Serializable data object ButtonColor : Route
     @Serializable data object Squad : Route
     @Serializable data object MyColor : Route
+    @Serializable data object Pace : Route
     @Serializable data object SquadCode : Route
     @Serializable data object Players : Route
 
@@ -413,6 +415,7 @@ private fun NavGraphBuilder.squadScreens(navigation: NavHostController, model: S
             onPlayers = { navigation.open(Route.Players) },
             onCallsign = { navigation.open(Route.Callsign) },
             onOwnColor = { navigation.open(Route.MyColor) },
+            onPace = { navigation.open(Route.Pace) },
             onServer = { navigation.open(Route.Server) },
             onLeave = model::leave,
             onBack = navigation::back,
@@ -422,6 +425,7 @@ private fun NavGraphBuilder.squadScreens(navigation: NavHostController, model: S
         val settings by model.settings.collectAsStateWithLifecycle()
         OwnColorScreen(settings.color, { model.save(settings.copy(color = it)); navigation.back() }, navigation::back)
     }
+    composable<Route.Pace> { PaceScreen(game, model::setPace, navigation::back) }
     composable<Route.SquadCode> {
         SquadCodeScreen(game, rememberTextSharer(), model::changeCode, navigation::back)
     }

@@ -12,11 +12,11 @@ mod server;
 mod snapshot;
 mod tracker;
 
-pub use api::{Action, Event, Fix, MapPlace, MarkerType, Now, Outcome, PaintType, Query, Refusal};
+pub use api::{Action, Event, Fix, MapPlace, MarkerType, Now, Outcome, PaceType, PaintType, Query, Refusal};
 pub use buttons::standard_vitals;
 pub use engine::{Engine, EngineError, Role};
 pub use snapshot::{
-    Answer, CodeSnapshot, GameCard, GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, Place,
+    Answer, CodeSnapshot, GameCard, GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, PaceSnapshot, Place,
     PlayerSnapshot, RecordingSnapshot, ServerCardSnapshot, ServerSnapshot, Snapshot, TrackCard, TrackPointSnapshot, TrackSnapshot,
     TrailSnapshot, VitalsSnapshot,
 };

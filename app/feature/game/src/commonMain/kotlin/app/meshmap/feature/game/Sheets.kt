@@ -38,6 +38,7 @@ import app.meshmap.engine.Game
 import app.meshmap.engine.Marker
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
+import app.meshmap.engine.SquadPace
 import app.meshmap.engine.Vitals
 import app.meshmap.map.MapTarget
 import app.meshmap.markers.OwnIcon
@@ -69,6 +70,7 @@ private fun VitalsButton(vitals: Vitals, selected: Boolean, onClick: () -> Unit)
 @Composable
 internal fun UnitSheet(
     player: Player,
+    pace: SquadPace,
     from: Place?,
     now: Long,
     /** Карта сейчас идёт за этим бойцом. */
@@ -80,7 +82,7 @@ internal fun UnitSheet(
     val colors = MeshmapTheme.colors
     MapSheet(onDismiss, onTapOutside = null) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
-            UnitIcon(player, 44.dp)
+            UnitIcon(player, pace, 44.dp)
             Column(Modifier.weight(1f)) {
                 Label(player.name, style = MeshmapTheme.type.title)
                 val since = player.vitalsSince
@@ -153,7 +155,7 @@ internal fun ChooseSheet(state: GameState, game: Game, targets: List<MapTarget>,
             targets.forEach { target ->
                 when (target) {
                     is MapTarget.Unit -> game.players.find { it.id == target.id }?.let { player ->
-                        SquadRow(player, player.distanceFrom(from), game.captain == player.id, onClick = { onPick(target) })
+                        SquadRow(player, game, player.distanceFrom(from), onClick = { onPick(target) })
                     }
                     is MapTarget.Group -> Unit
                     is MapTarget.Marker -> game.markers.find { it.id == target.id }?.let { marker ->

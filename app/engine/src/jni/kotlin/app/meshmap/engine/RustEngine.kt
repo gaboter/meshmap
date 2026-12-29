@@ -11,7 +11,8 @@ import java.util.Base64
  */
 public class RustEngine(database: File, private val steadyTime: () -> Long) : MeshEngine {
 
-    private val json = Json { explicitNulls = false }
+    /** Ядро ждёт все поля, поэтому пишем и те, что равны значению по умолчанию. */
+    private val json = Json { explicitNulls = false; encodeDefaults = true }
     private val handle = NativeCore.open(database.path)
 
     override fun restore(): Outcome =

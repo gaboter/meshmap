@@ -6,7 +6,7 @@ use base64::Engine as _;
 use meshmap_crypto::{Code, Identity, Invite, MapHash};
 use meshmap_mesh::{LinkId, LinkKind, LinkQuality, Mesh, Output};
 use meshmap_proto::{
-    CellKind, Extension, GeoPoint, Marker, MarkerSign, Paint, PictureId, PlayerId, Position, Profile, Record,
+    CellKind, Extension, GeoPoint, Marker, MarkerSign, Pace, Paint, PictureId, PlayerId, Position, Profile, Record,
     ServerCard, ServerNote, Stamp, Status, VitalsId,
 };
 use meshmap_share::{MapOffer, Moment, Neighbour, ShareError, Sharing, Stage};
@@ -19,7 +19,7 @@ use crate::engine::Role;
 use crate::hex::hex;
 use crate::server::{show_card, CurrentServer, ServerChoice};
 use crate::snapshot::{
-    GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, Place, PlayerSnapshot,
+    GameSnapshot, LinkSnapshot, LinkState, LinksSnapshot, MarkerSnapshot, OfferSnapshot, OfferState, PaceSnapshot, Place, PlayerSnapshot,
     ServerSnapshot, TrailSnapshot, VitalsSnapshot,
 };
 use crate::tracker::Tracker;
@@ -28,8 +28,6 @@ use crate::tracker::Tracker;
 const WALKING_SPEED: f64 = 0.83;
 const WALKING_STEP_M: f64 = 2.0;
 const STANDING_STEP_M: f64 = 5.0;
-/// Если место не меняется или GPS молчит, раз в столько секунд напоминаем, что мы на связи.
-const HEARTBEAT_SECS: u32 = 60;
 /// После выхода радио работает ещё немного, чтобы новость успела уйти соседям.
 const FAREWELL_MS: u64 = 2_000;
 const SWEEP_EVERY_SECS: u32 = 60;
@@ -330,6 +328,21 @@ impl Game {
         }
     }
 
+    // --- Частота обмена
+
+    /// Одинаковую частоту слышат все: действует последняя запись. Делать её могут только капитан и сервер.
+    pub fn set_pace(&mut self, pace: Pace, now: Now) {
+        let allowed = !self.solo && (self.role == Role::Server || self.is_captain(now));
+        if allowed && pace.is_valid() && pace != self.world.pace() {
+            self.publish_pace(pace, now);
+        }
+    }
+
+    fn publish_pace(&mut self, pace: Pace, now: Now) {
+        let stamp = self.stamp(now);
+        self.publish(|world| world.publish_pace(pace, stamp));
+    }
+
     // --- Код отряда
 
     pub fn is_captain(&self, now: Now) -> bool {
@@ -342,8 +355,12 @@ impl Game {
     }
 
     pub fn change_code(&mut self, remove: &[PlayerId], now: Now, outcome: &mut Outcome) {
-        let stamp = self.stamp(now);
+        let (stamp, pace) = (self.stamp(now), self.world.pace());
         let NewCode { secret, epoch, .. } = self.world.change_code(remove, stamp);
+        // Частоту мог задать тот, кого сейчас исключили. Отряду она остаётся прежней.
+        if self.world.pace() != pace {
+            self.publish_pace(pace, now);
+        }
         self.enter_code(secret, epoch, now, outcome);
     }
 
@@ -370,7 +387,6 @@ impl Game {
     pub fn fix(&mut self, fix: Fix, now: Now, outcome: &mut Outcome) {
         let position = Position {
             point: GeoPoint { lat: fix.lat, lon: fix.lon },
-            heading: fix.heading,
             course: fix.course,
             speed: fix.speed,
             accuracy: fix.accuracy,
@@ -382,7 +398,7 @@ impl Game {
         // На ходу каждый шаг настоящий, а у стоящего человека место дрожит в пределах погрешности.
         let min_step = if fix.speed >= WALKING_SPEED { WALKING_STEP_M } else { fix.accuracy.max(STANDING_STEP_M) };
         outcome.changed |= self.world.walk(position.point, stamp, min_step) && self.watch_me;
-        if self.tracker.accept(position, now.steady_ms) {
+        if self.tracker.accept(position, self.world.pace(), now.steady_ms) {
             self.publish(|world| world.publish_position(position, stamp));
             self.pump(now, outcome);
             outcome.changed = true;
@@ -480,6 +496,7 @@ impl Game {
             server: server.map(|server| self.show_server(server)),
             me: self.world.me().0,
             captain: self.world.captain(stamp).filter(|_| !self.solo).map(|id| id.0),
+            pace: self.show_pace(),
             locked_out: self.is_locked_out(now),
             trails_on: self.watch_all,
             my_trail_on: self.watch_me,
@@ -496,6 +513,16 @@ impl Game {
             shared: server.shared_by.is_some(),
             shared_by: server.shared_by.map(|player| player.0),
             waiting: self.mesh.waiting_for_server(&self.world),
+        }
+    }
+
+    fn show_pace(&self) -> PaceSnapshot {
+        let (pace, set) = (self.world.pace(), self.world.pace_set());
+        PaceSnapshot {
+            rule: pace.into(),
+            fresh_ms: u64::from(pace.fresh_secs()) * 1000,
+            set_by: set.map(|view| view.author.0),
+            set_at: set.map(|view| self.unix_ms(view.at)),
         }
     }
 
@@ -519,7 +546,6 @@ impl Game {
             vitals: VitalsSnapshot::new(player.vitals, player.look),
             vitals_since: player.vitals_since.map(|since| self.unix_ms(since)),
             place: position.map(|position| place(position.point)),
-            heading: position.and_then(|position| position.heading),
             course: position.and_then(|position| position.course),
             speed: position.map_or(0.0, |position| position.speed),
             accuracy: position.map_or(0.0, |position| position.accuracy),
@@ -639,9 +665,10 @@ impl Game {
         }
     }
 
+    /// Если GPS молчит, напоминаем, что мы на связи.
     fn keep_alive(&mut self, stamp: Stamp) {
-        let me = self.world.me();
-        let silent = self.world.last_heard(me).map_or(true, |heard| stamp.since(heard) >= HEARTBEAT_SECS);
+        let (me, patience) = (self.world.me(), self.world.pace().fresh_secs());
+        let silent = self.world.last_heard(me).map_or(true, |heard| stamp.since(heard) >= patience);
         if silent {
             if let Some(status) = self.world.status_of(me) {
                 self.publish(|world| world.publish_status(status, stamp));

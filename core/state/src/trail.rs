@@ -8,6 +8,8 @@ struct TrailPoint {
     stamp: Stamp,
     /// Каким человек дошёл до этой точки.
     vitals: VitalsId,
+    /// Перед этой точкой связи не было.
+    lost: bool,
 }
 
 /// Кусок следа, пройденный без разрывов связи в одном состоянии. Точка бывает одна только
@@ -36,16 +38,17 @@ impl Trail {
     const CAPACITY: usize = 200;
     /// Свой след подробнее чужих: его точки не нужно передавать.
     const MY_CAPACITY: usize = 1000;
-    /// Живой телефон сообщает место не реже раза в 30 с. Дыра длиннее значит, что связи
-    /// не было и где человек шёл, неизвестно.
-    const MAX_GAP_SECS: u32 = 75;
+    /// На свой след место попадает каждую секунду. Дыра длиннее значит, что GPS молчал.
+    const MY_GAP_SECS: u32 = 75;
     /// Точку на прямой выбрасываем, если без неё путь короче не больше чем на столько.
     const STRAIGHT_M: f64 = 0.3;
     /// Прямую не вытягиваем дольше этого, иначе плавный поворот превратится в угол.
     const STRAIGHT_SECS: u32 = 30;
 
-    pub fn push(&mut self, point: GeoPoint, stamp: Stamp) {
-        self.add(point, stamp, Self::CAPACITY);
+    /// Место, которое игрок сообщил сам. Если он молчал дольше `max_gap` секунд, связи не было
+    /// и где он шёл, неизвестно.
+    pub fn push(&mut self, point: GeoPoint, stamp: Stamp, max_gap: u32) {
+        self.add(point, stamp, max_gap, Self::CAPACITY);
     }
 
     /// Очередное место на моём пути. `true`, если след вырос. Сдвиг меньше [min_step] метров
@@ -59,7 +62,7 @@ impl Trail {
         if self.goes_straight(point, stamp) {
             self.points.pop_back();
         }
-        self.add(point, stamp, Self::MY_CAPACITY);
+        self.add(point, stamp, Self::MY_GAP_SECS, Self::MY_CAPACITY);
         true
     }
 
@@ -74,7 +77,7 @@ impl Trail {
             && detour < Self::STRAIGHT_M
     }
 
-    fn add(&mut self, point: GeoPoint, stamp: Stamp, capacity: usize) {
+    fn add(&mut self, point: GeoPoint, stamp: Stamp, max_gap: u32, capacity: usize) {
         if self.points.len() == capacity {
             self.points.pop_front();
         }
@@ -83,7 +86,8 @@ impl Trail {
             Some(last) if stamp < since => last.vitals,
             _ => vitals,
         };
-        self.points.push_back(TrailPoint { point, stamp, vitals });
+        let lost = self.points.back().is_some_and(|last| stamp.since(last.stamp) > max_gap);
+        self.points.push_back(TrailPoint { point, stamp, vitals, lost });
     }
 
     /// Состояние сменилось. Пройденное раньше остаётся прежним. Место могло прийти раньше новости
@@ -99,7 +103,7 @@ impl Trail {
         let mut pieces: Vec<TrailPiece> = Vec::new();
         let mut previous: Option<&TrailPoint> = None;
         for next in &self.points {
-            let last = previous.filter(|last| next.stamp.since(last.stamp) <= Self::MAX_GAP_SECS);
+            let last = previous.filter(|_| !next.lost);
             match (pieces.last_mut(), last) {
                 (Some(piece), Some(_)) if piece.vitals == next.vitals => piece.points.push(next.point),
                 // Новый цвет начинается с последней прежней точки, иначе в следе будет дыра.
@@ -126,7 +130,7 @@ mod tests {
     }
 
     fn walk(trail: &mut Trail, secs: &[u32]) {
-        secs.iter().for_each(|secs| trail.push(HOME, Stamp::from_secs(*secs)));
+        secs.iter().for_each(|secs| trail.push(HOME, Stamp::from_secs(*secs), 75));
     }
 
     #[test]

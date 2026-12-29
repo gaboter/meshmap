@@ -4,16 +4,12 @@ import { name } from '../lib/format.js'
 import { planeX, planeY } from '../lib/geo.js'
 import { GAP, Track } from './track.js'
 
-/** Место старше этого уже не значит, что боец там. */
-const FRESH = 60_000
-const isOld = (player, now) => now - player.placeAt > FRESH
-
 const onPlane = ({ lat, lon }) => ({ x: planeX(lon), y: planeY(lat) })
 
 export const liveUnits = (game, now) =>
   game.players.filter(player => player.place).map(player => ({
-    id: player.id, ...onPlane(player.place), heading: player.heading, vitals: player.vitals, color: colorOf(player.color),
-    old: isOld(player, now), name: name(player),
+    id: player.id, ...onPlane(player.place), heading: player.course, vitals: player.vitals, color: colorOf(player.color),
+    old: now - player.placeAt > game.pace.freshMs, name: name(player),
   }))
 
 export const markerId = marker => `${marker.author}/${marker.slot}`

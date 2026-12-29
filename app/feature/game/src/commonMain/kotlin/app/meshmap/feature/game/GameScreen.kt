@@ -164,6 +164,7 @@ public fun GameScreen(
             is Overlay.Unit -> game.players.find { it.id == current.id }?.let { player ->
                 UnitSheet(
                     player = player,
+                    pace = game.pace,
                     from = state.self?.place,
                     now = now,
                     watching = model.camera.watching,

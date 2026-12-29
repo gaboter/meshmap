@@ -1,10 +1,11 @@
-// С2 и С2а: список игроков и карточка того, кто выбран на карте.
+// С2 и С2а: отряд, то есть список игроков, и карточка того, кто выбран на карте.
 import { post, wish } from '../lib/api.js'
 import { ago, duration, name } from '../lib/format.js'
 import { change, openTab, state } from '../lib/state.js'
 import { h } from '../lib/vdom.js'
 import { stage } from '../map/stage.js'
 import { Button, Hint, IconButton, Link, Metrics, Search, ServerIcon, Title, Toggle, WavesIcon } from '../ui/controls.js'
+import { PaceScreen, paceSummary } from './pace.js'
 import { ALIVE, VitalsIcon, WOUNDED } from '../ui/vitals.js'
 
 const ORDER = { server: 1, bluetooth: 2 }
@@ -13,9 +14,10 @@ const rank = player => (player.way ? (player.vitals.id === WOUNDED ? 0 : ORDER[p
 
 export const matches = (text, search) => text.toLowerCase().includes(search.trim().toLowerCase())
 
-export function Players() {
+export function Squad() {
   const { game } = state
   if (game.solo) return NoSquad()
+  if (state.page === 'pace') return PaceScreen()
   const sorted = [...game.players].sort((a, b) => rank(a) - rank(b) || name(a).localeCompare(name(b), 'ru', { numeric: true }))
   const found = sorted.filter(player => matches(name(player), state.search))
   const online = game.players.filter(player => player.way).length
@@ -23,12 +25,13 @@ export function Players() {
     Title(game.name, game.players.length ? `${online} из ${game.players.length} на связи` : 'Пока никого нет'),
     Search('Найти игрока', state.search, search => change({ search })),
     h('div', { class: 'scroll fill' }, found.map(Row)),
+    Link('Частота обмена', paceSummary(game.pace), () => change({ page: 'pace', selected: null })),
     game.players.length === 0 && Button('Показать код', 'code', () => openTab('server'), { kind: 'main' }),
   ]
 }
 
 const NoSquad = () => [
-  Title('Игроки', 'Открыта только карта, без отряда'),
+  Title('Отряд', 'Открыта только карта, без отряда'),
   Button('Создать или открыть отряд', 'plus', () => wish(post('/api/squad/leave')).then(() => change({ start: null })), { kind: 'main' }),
 ]
 

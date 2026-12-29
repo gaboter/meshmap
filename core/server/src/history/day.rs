@@ -9,11 +9,13 @@ use super::Point;
 ///
 /// За день у сотни игроков набирается миллион точек, поэтому они идут не JSON, а числами подряд:
 /// длина заголовка (`u32`), заголовок JSON с пробелами до кратного четырём, затем столбцы
-/// `at` (`i32`, мс от `from`), `lat`, `lon` (`i32`), `heading` (`i16`, −1 нет), `speed`, `accuracy` (`u16`).
+/// `at` (`i32`, мс от `from`), `lat`, `lon` (`i32`), `course` (`i16`, −1 нет), `speed`, `accuracy` (`u16`).
 /// Всё от младшего байта. Игроки идут подряд, сколько у кого точек, сказано в заголовке.
 #[derive(Debug)]
 pub struct Day {
     from: i64,
+    /// С какого времени через сколько секунд место считалось устаревшим.
+    paces: Vec<(i64, u32)>,
     players: BTreeMap<u32, Track>,
 }
 
@@ -32,6 +34,7 @@ pub(super) struct Track {
 struct Header<'a> {
     from: i64,
     count: usize,
+    paces: &'a [(i64, u32)],
     players: Vec<Entry<'a>>,
 }
 
@@ -47,8 +50,8 @@ struct Entry<'a> {
 }
 
 impl Day {
-    pub(super) fn new(from: i64) -> Self {
-        Self { from, players: BTreeMap::new() }
+    pub(super) fn new(from: i64, paces: Vec<(i64, u32)>) -> Self {
+        Self { from, paces, players: BTreeMap::new() }
     }
 
     pub(super) fn add_player(&mut self, player: u32, track: Track) {
@@ -59,6 +62,11 @@ impl Day {
         if let Some(track) = self.players.get_mut(&player) {
             track.points.push(point);
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn paces(&self) -> &[(i64, u32)] {
+        &self.paces
     }
 
     #[cfg(test)]
@@ -81,7 +89,7 @@ impl Day {
                 looks: &track.looks,
             })
             .collect();
-        let mut header = serde_json::to_vec(&Header { from: self.from, count, players }).expect("числа и строки");
+        let mut header = serde_json::to_vec(&Header { from: self.from, count, paces: &self.paces, players }).expect("числа и строки");
         header.resize(header.len().next_multiple_of(4), b' ');
 
         let mut out = Vec::with_capacity(4 + header.len() + count * 18);
@@ -90,7 +98,7 @@ impl Day {
         all().for_each(|point| out.extend(((point.at - self.from) as i32).to_le_bytes()));
         all().for_each(|point| out.extend(point.lat.to_le_bytes()));
         all().for_each(|point| out.extend(point.lon.to_le_bytes()));
-        all().for_each(|point| out.extend(point.heading.unwrap_or(-1).to_le_bytes()));
+        all().for_each(|point| out.extend(point.course.unwrap_or(-1).to_le_bytes()));
         all().for_each(|point| out.extend(point.speed.to_le_bytes()));
         all().for_each(|point| out.extend(point.accuracy.to_le_bytes()));
         out

@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.filterNotNull
 
 private const val FRAME_MS = 33L
 
+/** Меньшие повороты, градусы: это дрожат руки, перерисовывать из-за них нечего. */
+internal const val STEADY_HAND = 3.0
+
 /** Какую часть оставшегося поворота стрелка проходит за кадр. Весь поворот занимает около трети секунды. */
 private const val SHARE = 0.35
 private const val CLOSE = 1.0
@@ -65,7 +68,6 @@ internal class MyArrow {
 
     suspend fun follow(gaze: Flow<Double?>) = gaze.filterNotNull().collectLatest { goal ->
         var now = degrees ?: goal
-        // Мелкое дрожание рук не должно перерисовывать экран.
         if (degrees != null && turnBetween(now, goal) < STEADY_HAND) return@collectLatest
         while (now != goal) {
             now = closer(now, goal)
@@ -73,9 +75,5 @@ internal class MyArrow {
             delay(FRAME_MS)
         }
         degrees = goal
-    }
-
-    private companion object {
-        const val STEADY_HAND = 3.0
     }
 }

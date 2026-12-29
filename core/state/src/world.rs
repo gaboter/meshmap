@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use meshmap_crypto::{player_id, verify, Identity, Invite, SquadKeys, SIGNATURE_LEN};
 use meshmap_proto::{
-    CellKey, CellKind, DecodeError, Extension, GeoPoint, KeyChange, Look, Marker, Paint, PictureId, PlayerId, Position,
+    CellKey, CellKind, DecodeError, Extension, GeoPoint, KeyChange, Look, Marker, Pace, Paint, PictureId, PlayerId, Position,
     Profile, Record, ServerNote, Stamp, Status, VitalsId, Vouch, Writer,
 };
 
@@ -13,6 +13,8 @@ use crate::trail::{Trail, TrailPiece};
 const MAX_CLOCK_SKEW_SECS: u32 = 120;
 /// Сколько помнить метку после конца её срока, чтобы опоздавшая копия её не воскресила.
 const FORGET_MARKER_SECS: u32 = 3600;
+/// Насколько позже срока новое место ещё продолжает прежний след.
+const TRAIL_PATIENCE_SECS: u32 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Merge {
@@ -36,6 +38,7 @@ pub(crate) enum Body {
     Picture(PictureId),
     Server(ServerNote),
     Look(Look),
+    Pace(Pace),
 }
 
 pub(crate) struct Cell {
@@ -76,6 +79,14 @@ pub struct ServerView {
     pub at: Stamp,
 }
 
+/// Частота обмена и кто её задал.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaceView {
+    pub pace: Pace,
+    pub author: PlayerId,
+    pub at: Stamp,
+}
+
 /// Всё, что телефон знает об игре.
 pub struct World {
     pub(crate) me: Identity,
@@ -89,6 +100,8 @@ pub struct World {
     pub(crate) removed: HashSet<PlayerId>,
     pub(crate) cells: HashMap<CellKey, Cell>,
     trails: HashMap<PlayerId, Trail>,
+    /// Самая свежая запись о частоте. Она нужна при каждом новом месте, поэтому хранится готовой.
+    pace: Option<PaceView>,
 }
 
 impl World {
@@ -102,6 +115,7 @@ impl World {
             removed: HashSet::new(),
             cells: HashMap::new(),
             trails: HashMap::new(),
+            pace: None,
         }
     }
 
@@ -167,6 +181,11 @@ impl World {
         let now = self.server().map_or(now, |known| now.max(known.at.next()));
         let plain = note.encode();
         self.publish(CellKind::Server, 0, Body::Server(note), plain, now)
+    }
+
+    pub fn publish_pace(&mut self, pace: Pace, now: Stamp) -> Record {
+        let now = self.pace.map_or(now, |known| now.max(known.at.next()));
+        self.publish(CellKind::Pace, 0, Body::Pace(pace), pace.encode(), now)
     }
 
     pub fn publish_look(&mut self, vitals: VitalsId, look: Look, now: Stamp) -> Record {
@@ -337,6 +356,16 @@ impl World {
             .map(|(at, author, note)| ServerView { note: note.clone(), author, at })
     }
 
+    /// Частота обмена отряда. Обычная, пока никто её не менял.
+    pub fn pace(&self) -> Pace {
+        self.pace.map_or_else(Pace::default, |view| view.pace)
+    }
+
+    /// `None`: частоту ещё никто не менял.
+    pub fn pace_set(&self) -> Option<PaceView> {
+        self.pace
+    }
+
     pub fn has_picture(&self, id: PictureId) -> bool {
         self.picture_key(id).is_some()
     }
@@ -401,19 +430,34 @@ impl World {
 
     fn store(&mut self, cell: Cell) {
         let (key, stamp) = (cell.record.key, cell.record.stamp);
+        let max_gap = self.pace().fresh_secs() + TRAIL_PATIENCE_SECS;
         match &cell.body {
             // Мой след точнее и строится прямо по GPS, см. [World::walk].
             Body::Position(_) if key.author == self.me() => {}
-            Body::Position(position) => self.trails.entry(key.author).or_default().push(position.point, stamp),
+            Body::Position(position) => self.trails.entry(key.author).or_default().push(position.point, stamp, max_gap),
             Body::Status(status) => self.trails.entry(key.author).or_default().status_changed(status.vitals, status.since),
             Body::Profile(profile) => self.trust_earlier_cells(key.author, profile.public_key),
             _ => {}
         }
-        let is_key_change = key.kind == CellKind::KeyChange;
         self.cells.insert(key, cell);
-        if is_key_change {
-            self.drop_removed();
+        match key.kind {
+            CellKind::KeyChange => self.drop_removed(),
+            // Подпись частоты могла ждать профиля автора.
+            CellKind::Pace | CellKind::Profile if self.stamp_of(&CellKey::single(key.author, CellKind::Pace)).is_some() => {
+                self.choose_pace();
+            }
+            _ => {}
         }
+    }
+
+    fn choose_pace(&mut self) {
+        let trusted = self.cells.iter().filter(|(_, cell)| cell.trusted);
+        self.pace = trusted
+            .filter_map(|(key, cell)| match cell.body {
+                Body::Pace(pace) => Some(PaceView { pace, author: key.author, at: cell.record.stamp }),
+                _ => None,
+            })
+            .max_by_key(|view| (view.at, view.author));
     }
 
     /// Переходит на новый код. Записи остаются теми же, меняется только их шифр. Он у всех получается
@@ -436,6 +480,7 @@ impl World {
         let removed = &self.removed;
         self.cells.retain(|key, _| key.kind == CellKind::KeyChange || !removed.contains(&key.author));
         self.trails.retain(|player, _| !removed.contains(player));
+        self.choose_pace();
     }
 
     /// Профиль пришёл позже меток того же автора: теперь их подписи можно проверить.
@@ -527,6 +572,7 @@ fn decode_body(kind: CellKind, plain: &[u8]) -> Result<Body, DecodeError> {
         CellKind::Picture => Body::Picture(picture_id(plain)),
         CellKind::Server => Body::Server(ServerNote::decode(plain)?),
         CellKind::Look => Body::Look(Look::decode(plain)?),
+        CellKind::Pace => Body::Pace(Pace::decode(plain)?),
     })
 }
 
@@ -629,6 +675,35 @@ mod tests {
         mine.publish_extension(Extension { owner: theirs.me(), slot: 0, until: now().plus(900) }, now());
         assert_eq!(mine.markers(now().plus(600)).len(), 1);
         assert!(mine.markers(now().plus(901)).is_empty());
+    }
+
+    #[test]
+    fn latest_pace_wins_and_waits_for_its_author() {
+        let (mut mine, mut theirs) = (world(1), world(2));
+        let slow = Pace { every_secs: 300, ..Pace::default() };
+        assert_eq!((mine.pace(), mine.pace_set()), (Pace::default(), None));
+        mine.merge(theirs.publish_pace(slow, now().plus(60)), now());
+        assert_eq!(mine.pace(), Pace::default(), "подпись ещё нечем проверить");
+        mine.merge(theirs.publish_profile(profile(&theirs), now()), now());
+        assert_eq!(mine.pace(), slow);
+        // Мои часы отстают, но я сказал позже.
+        mine.publish_pace(Pace::default(), now());
+        assert_eq!((mine.pace(), mine.pace_set().unwrap().author), (Pace::default(), mine.me()));
+    }
+
+    #[test]
+    fn rare_messages_do_not_tear_the_trail() {
+        for (every_secs, pieces) in [(30, 2), (300, 1)] {
+            let (mut mine, mut theirs) = (world(1), world(2));
+            mine.publish_pace(Pace { every_secs, ..Pace::default() }, now());
+            for step in 0..4u32 {
+                let point = GeoPoint { lat: 60.0, lon: 30.0 }.shifted(0.0, f64::from(step) * 100.0);
+                let at = now().plus(if step < 2 { step } else { 300 + step });
+                let position = Position { point, course: None, speed: 0.0, accuracy: 5.0 };
+                mine.merge(theirs.publish_position(position, at), at);
+            }
+            assert_eq!(mine.trail_of(theirs.me()).len(), pieces, "раз в {every_secs} с");
+        }
     }
 
     #[test]

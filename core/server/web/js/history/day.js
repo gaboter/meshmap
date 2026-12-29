@@ -5,16 +5,18 @@ import { metersAt, planeX, planeY } from '../lib/geo.js'
 import { GAP, Track } from '../map/track.js'
 import { ALIVE, JUST_ALIVE } from '../ui/vitals.js'
 
-/** Дольше этого без точек значит, что связи не было. */
-const SILENCE = 75
-/** Место старше этого уже не значит, что боец там. */
+/** Место старше этого уже не значит, что боец там, если частоту обмена не меняли. */
 const FRESH = 60
+/** На столько ещё опаздывают точки. Дольше значит, что связи не было. То же в state/src/world.rs. */
+const LATE = 15
 /** Новые точки могут прийти с опозданием, поэтому догружаем с запасом. */
 const OVERLAP_MS = 10 * 60_000
 
 export class Day {
   /** @type {Map<number, Walker>} */
   walkers = new Map()
+  /** Пары «с какого времени» и через сколько секунд место устаревает. */
+  paces = []
   /** Время последней точки, секунды от начала дня. */
   last = 0
   first = Infinity
@@ -36,9 +38,10 @@ export class Day {
     const answer = await ask(`/api/history/points?game=${this.game}&from=${from}&to=${this.to}`)
     const { header, columns } = decode(await answer.arrayBuffer())
     const late = (header.from - this.from) / 1000
+    this.paces = header.paces.map(([since, fresh]) => [(since - this.from) / 1000, fresh])
     let start = 0
     for (const player of header.players) {
-      if (!this.walkers.has(player.id)) this.walkers.set(player.id, new Walker(player.id))
+      if (!this.walkers.has(player.id)) this.walkers.set(player.id, new Walker(player.id, this))
       const walker = this.walkers.get(player.id)
       walker.name = player.callsign || 'Без позывного'
       const vitals = player.vitals.map(([since, id]) => [(since - this.from) / 1000, id])
@@ -50,6 +53,11 @@ export class Day {
         this.last = Math.max(this.last, walker.track.time[walker.track.count - 1])
       }
     }
+  }
+
+  /** Через сколько секунд место устаревало в это время. */
+  freshAt(time) {
+    return this.paces.findLast(([since]) => since <= time)?.[1] ?? FRESH
   }
 
   get isEmpty() {
@@ -70,7 +78,7 @@ function decode(buffer) {
     place += numbers.byteLength
     return numbers
   }
-  const columns = { at: column(Int32Array), lat: column(Int32Array), lon: column(Int32Array), heading: column(Int16Array), speed: column(Uint16Array) }
+  const columns = { at: column(Int32Array), lat: column(Int32Array), lon: column(Int32Array), course: column(Int16Array), speed: column(Uint16Array) }
   return { header, columns }
 }
 
@@ -78,7 +86,7 @@ function decode(buffer) {
 class Walker {
   /** @type {Track | null} */
   track = null
-  heading = []
+  course = []
   speed = []
   /** Пары «с какого времени» и номер состояния, а по номеру его вид. */
   vitals = []
@@ -87,8 +95,8 @@ class Walker {
   path = 0
   silent = 0
 
-  constructor(id) {
-    this.id = id
+  constructor(id, day) {
+    Object.assign(this, { id, day })
   }
 
   /** Запоминает цвет и состояния. Возвращает, изменилось ли что-то. */
@@ -114,7 +122,7 @@ class Walker {
       const last = this.track.count - 1
       if (last >= 0 && time <= this.track.time[last] + 1e-3) continue
       this.track.add(x, y, time, GAP)
-      this.heading.push(columns.heading[at])
+      this.course.push(columns.course[at])
       this.speed.push(columns.speed[at])
     }
     if (this.track) this.measure(repaint ? 0 : before)
@@ -128,7 +136,7 @@ class Walker {
     for (let at = Math.max(1, from); at < track.count; at++) {
       const pause = track.time[at] - track.time[at - 1]
       while (state < this.vitals.length && this.vitals[state][0] <= track.time[at]) state++
-      if (pause > SILENCE) {
+      if (pause > Math.max(this.day.freshAt(track.time[at - 1]), this.day.freshAt(track.time[at])) + LATE) {
         this.silent += pause
         track.color[at - 1] = GAP
       } else {
@@ -164,8 +172,8 @@ class Walker {
       place.x += (track.x[at + 1] - track.x[at]) * share
       place.y += (track.y[at + 1] - track.y[at]) * share
     }
-    const old = !moving && time - track.time[at] > FRESH
-    return { ...place, vitals, color: this.color, old, heading: this.heading[at] < 0 ? null : this.heading[at], speed: old ? 0 : this.speed[at] / 100 }
+    const old = !moving && time - track.time[at] > this.day.freshAt(time)
+    return { ...place, vitals, color: this.color, old, heading: this.course[at] < 0 ? null : this.course[at], speed: old ? 0 : this.speed[at] / 100 }
   }
 
   /** Куски дня `[с, до, цвет]`, когда связь была. */

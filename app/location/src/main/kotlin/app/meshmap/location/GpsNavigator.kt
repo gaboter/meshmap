@@ -140,14 +140,8 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
         publishState()
     }
 
-    /** Компас работает и в кармане: оттуда о моём взгляде узнают остальные. */
-    private fun runCompass() = compass.run(
-        when {
-            !running -> null
-            watched -> Compass.Pace.Smooth
-            else -> Compass.Pace.Sparing
-        },
-    )
+    /** Мой взгляд виден только мне, поэтому без карты на экране компас батарею не тратит. */
+    private fun runCompass() = compass.run(running && watched)
 
     /**
      * Система умеет отказать в подписке молча. MIUI так делает, если приложение запустилось
@@ -190,7 +184,7 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
         lastFixAt = SystemClock.elapsedRealtime()
         lastSignAt = lastFixAt
         declination = GeomagneticField(next.lat.toFloat(), next.lon.toFloat(), 0f, next.gpsTimeMs).declination.toDouble()
-        // Без компаса остаётся считать, что человек смотрит туда, куда идёт.
+        // Без компаса и с погашенным экраном считаем, что человек смотрит туда, куда идёт.
         if (compass.isSilent && next.isWalking) look(next.course)
         setState(GpsState.Found(satellites, next.accuracy))
         fix.value = next
@@ -204,7 +198,7 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
 
     private fun onPose(pose: Pose, seconds: Double) {
         val course = fix.value?.takeIf { isFixFresh() && it.isWalking }?.course
-        look(gaze.turned(pose, seconds, declination, watched, course))
+        look(gaze.turned(pose, seconds, declination, course))
     }
 
     /** Даже у неподвижного телефона показания дрожат, и карта из-за этого рисовалась бы без остановки. */

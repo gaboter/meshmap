@@ -515,6 +515,7 @@ fn play(game: &mut Game, event: Event, buttons: &Buttons, now: Now, outcome: &mu
                 }
                 Event::ShareServer { on } => game.share_server(on, now),
                 Event::DisconnectServer => game.disconnect_server(),
+                Event::SetPace { pace } => game.set_pace(pace.into(), now),
                 Event::ChangeCode { remove } if game.is_captain(now) => {
                     let remove: Vec<PlayerId> = remove.map(PlayerId).into_iter().collect();
                     game.change_code(&remove, now, outcome);

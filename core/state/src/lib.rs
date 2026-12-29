@@ -9,4 +9,4 @@ mod world;
 pub use picture::picture_id;
 pub use squad::{KeyNews, NewCode};
 pub use trail::TrailPiece;
-pub use world::{ServerView, MarkerView, Merge, PlayerView, World};
+pub use world::{MarkerView, Merge, PaceView, PlayerView, ServerView, World};

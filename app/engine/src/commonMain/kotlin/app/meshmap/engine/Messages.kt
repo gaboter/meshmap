@@ -63,8 +63,6 @@ public sealed interface Event {
     public data class Fix(
         val lat: Double,
         val lon: Double,
-        /** Куда я смотрю. `null`: пока неизвестно. */
-        val heading: Double?,
         /** Куда я иду. `null`: пока никуда не шёл. */
         val course: Double?,
         val speed: Double,
@@ -137,6 +135,10 @@ public sealed interface Event {
 
     @Serializable @SerialName("watchTrail")
     public data class WatchTrail(val player: Long, val on: Boolean) : Command
+
+    /** Частота обмена на весь отряд. Меняют капитан и сервер. */
+    @Serializable @SerialName("setPace")
+    public data class SetPace(val pace: Pace) : Command
 
     /** Следы сразу всех остальных. */
     @Serializable @SerialName("watchTrails")

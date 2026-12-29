@@ -1,7 +1,7 @@
 use meshmap_proto::{Look, VitalsId};
 use serde::{Deserialize, Serialize};
 
-use crate::api::{MapPlace, MarkerType, PaintType};
+use crate::api::{MapPlace, MarkerType, PaceType, PaintType};
 
 /// Всё, что нужно экрану. Время везде в миллисекундах Unix, возраст считает интерфейс.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -176,6 +176,7 @@ pub struct GameSnapshot {
     pub server: Option<ServerSnapshot>,
     pub me: u32,
     pub captain: Option<u32>,
+    pub pace: PaceSnapshot,
     /// Код отряда сменился, а мне новый не прислали.
     pub locked_out: bool,
     /// Следы включены сразу у всех остальных.
@@ -185,6 +186,18 @@ pub struct GameSnapshot {
     pub markers: Vec<MarkerSnapshot>,
     /// Карты, которые предлагают другие.
     pub offers: Vec<OfferSnapshot>,
+}
+
+/// Частота обмена отряда.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaceSnapshot {
+    pub rule: PaceType,
+    /// Место старше этого устарело: новое должно было уже прийти.
+    pub fresh_ms: u64,
+    /// Кто и когда её задал. `None`: обычная, её никто не менял.
+    pub set_by: Option<u32>,
+    pub set_at: Option<u64>,
 }
 
 /// Карта, которую предлагает кто-то из отряда.
@@ -239,9 +252,7 @@ pub struct PlayerSnapshot {
     pub vitals: VitalsSnapshot,
     pub vitals_since: Option<u64>,
     pub place: Option<Place>,
-    /// Куда человек смотрит. `None`: пока неизвестно.
-    pub heading: Option<f64>,
-    /// Куда он идёт. `None`: ещё никуда не шёл.
+    /// Куда человек идёт. `None`: ещё никуда не шёл.
     pub course: Option<f64>,
     /// Метры в секунду.
     pub speed: f64,

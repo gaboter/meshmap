@@ -43,7 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 private val ROW = 76.dp
 private val LOW_ROW = 68.dp
 
-/** Отряд: код, люди и мой цвет. */
+/** Отряд: код, люди, мой цвет и частота обмена. */
 @Composable
 public fun SquadScreen(
     game: Game,
@@ -55,6 +55,7 @@ public fun SquadScreen(
     onPlayers: () -> Unit,
     onCallsign: () -> Unit,
     onOwnColor: () -> Unit,
+    onPace: () -> Unit,
     onServer: () -> Unit,
     onLeave: () -> Unit,
     onBack: () -> Unit,
@@ -76,6 +77,7 @@ public fun SquadScreen(
             MeIcon(settings.color, directed = true, size = DROP)
             Icon(Glyph.Forward)
         })
+        ListRow("Частота обмена", note = game.pace.rule.summary, minHeight = rowHeight, onClick = onPace)
         ListRow("Выйти из отряда", danger = true, minHeight = rowHeight, onClick = { leaving = true })
     }
     val serverButton = @Composable { ServerButton(server, onServer) }

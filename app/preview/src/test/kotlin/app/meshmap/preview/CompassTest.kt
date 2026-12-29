@@ -33,22 +33,29 @@ class CompassTest {
     fun doesNotRedrawTheScreen(): Unit = onGameScreen { session, camera, draw ->
         camera.nextFollow()
         draw()
-        val redrawn = (1..20).count {
+        val redrawn = (1..TURNS).count {
             session.heading.value = it * 10.0
             delay(2)
             draw.isNeeded()
         }
-        // Один кадр могут попросить часы, они идут раз в секунду.
-        assertTrue(redrawn <= 1, "кадров из-за компаса: $redrawn")
+        // Подписался бы экран на компас, кадр нужен был бы после каждого поворота. Два-три раза его просят часы и загрузка.
+        assertTrue(redrawn < TURNS / 2, "кадров на $TURNS поворотов: $redrawn")
     }.let {}
 
     private class Draw(private val scene: ImageComposeScene) {
         private var time = 0L
 
-        suspend operator fun invoke() = repeat(FRAMES) {
-            scene.render(time)
-            time += FRAME_NS
-            delay(1)
+        /** Рисует, пока экран не успокоится: на загруженном компьютере данные и движения приходят позже. */
+        suspend operator fun invoke() {
+            var quiet = 0
+            repeat(MOST_FRAMES) {
+                if (quiet == QUIET_FRAMES) return
+                quiet = if (scene.hasInvalidations()) 0 else quiet + 1
+                scene.render(time)
+                time += FRAME_NS
+                delay(2)
+            }
+            error("экран не успокоился")
         }
 
         fun isNeeded(): Boolean = scene.hasInvalidations().also { if (it) scene.render(time) }
@@ -72,9 +79,11 @@ class CompassTest {
     }
 
     private companion object {
+        const val TURNS = 20
         const val WIDTH = 360
         const val HEIGHT = 720
-        const val FRAMES = 30
+        const val QUIET_FRAMES = 60
+        const val MOST_FRAMES = 3_000
         const val FRAME_NS = 16_000_000L
     }
 }

@@ -55,6 +55,8 @@ pub enum CellKind {
     KeyChange = 9,
     /// Вид одного состояния: своего или переделанного.
     Look = 10,
+    /// Частота обмена отряда. Действует самая свежая запись.
+    Pace = 11,
 }
 
 impl CellKind {
@@ -84,6 +86,7 @@ impl TryFrom<u8> for CellKind {
             8 => Ok(Self::Server),
             9 => Ok(Self::KeyChange),
             10 => Ok(Self::Look),
+            11 => Ok(Self::Pace),
             other => Err(DecodeError::UnknownValue(other)),
         }
     }
@@ -177,10 +180,10 @@ mod tests {
     }
 
     #[test]
-    fn position_record_takes_25_bytes() {
+    fn position_record_takes_24_bytes() {
         let key = CellKey::single(PlayerId(1), CellKind::Position);
         let record = Record { key, stamp: Stamp::from_secs(1), sealed: vec![0; Position::LEN + SEAL_LEN] };
-        assert_eq!(record.encoded_len(), 25);
+        assert_eq!(record.encoded_len(), 24);
     }
 
     #[test]

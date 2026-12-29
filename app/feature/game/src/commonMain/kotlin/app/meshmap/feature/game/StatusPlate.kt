@@ -62,6 +62,7 @@ import app.meshmap.engine.Game
 import app.meshmap.engine.LinkState
 import app.meshmap.engine.Place
 import app.meshmap.engine.Player
+import app.meshmap.engine.SquadPace
 import app.meshmap.map.downloadNote
 import app.meshmap.map.mainDownload
 import app.meshmap.map.progress
@@ -307,7 +308,7 @@ private fun Squad(
         game.server?.let { item(key = it.card.id, span = { GridItemSpan(maxLineSpan) }) { NearbyServer(it.card.name, server, onRetryServer) } }
         game.self?.let { me -> item(key = me.id) { MyRow(me, live = self?.live == true, captain = game.captain == me.id) } }
         items(others, key = { (player, _) -> player.id }) { (player, distance) ->
-            SquadRow(player, distance, game.captain == player.id, onClick = { onUnit(player) })
+            SquadRow(player, game, distance, onClick = { onUnit(player) })
         }
     }
 }
@@ -328,10 +329,10 @@ private fun MyRow(me: Player, live: Boolean, captain: Boolean) = NearbyRow(
 )
 
 @Composable
-internal fun SquadRow(player: Player, distance: Double?, captain: Boolean, onClick: () -> Unit) = NearbyRow(
+internal fun SquadRow(player: Player, game: Game, distance: Double?, onClick: () -> Unit) = NearbyRow(
     onClick = onClick,
-    leading = { UnitIcon(player) },
-    title = { SquadName(player, captain) },
+    leading = { UnitIcon(player, game.pace) },
+    title = { SquadName(player, captain = game.captain == player.id) },
     distance = distance,
     trailing = {
         if (player.place == null) NoPlaceIcon()
@@ -347,9 +348,9 @@ private fun SquadName(player: Player, captain: Boolean) {
 
 /** Тот же знак бойца, что на карте. */
 @Composable
-internal fun UnitIcon(player: Player, size: Dp = Size.iconLarge) {
+internal fun UnitIcon(player: Player, pace: SquadPace, size: Dp = Size.iconLarge) {
     val now by rememberClock()
-    if (player.vitals.isAlive) AllyIcon(player.color, hollow = player.isOld(now), size) else VitalsIcon(player.vitals, size)
+    if (player.vitals.isAlive) AllyIcon(player.color, hollow = player.isOld(now, pace), size) else VitalsIcon(player.vitals, size)
 }
 
 /** Телефон бойца не знает, где он. */

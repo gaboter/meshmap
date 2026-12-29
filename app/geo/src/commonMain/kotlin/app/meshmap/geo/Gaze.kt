@@ -5,10 +5,10 @@ import kotlin.math.atan2
 import kotlin.math.exp
 
 /**
- * Куда человек смотрит, по телефону, который он держит или носит на себе.
+ * Куда человек смотрит, пока карта на экране.
  *
- * Пока на карту смотрят, ответ даёт сам телефон: он перед лицом. Когда его убрали на грудь или
- * в подсумок, как он там лежит, неизвестно, и направление меняется ровно на столько, на сколько
+ * Обычно ответ даёт сам телефон: он перед лицом. Когда его прижали к груди или опустили,
+ * по нему самому взгляд не узнать, и направление меняется ровно на столько, на сколько
  * человек повернулся вокруг себя. Сложить телефон к груди или перевернуть его значит повернуть
  * его вокруг другой оси, поэтому стрелка при этом стоит на месте.
  *
@@ -28,13 +28,12 @@ public class Gaze {
      *
      * @param seconds сколько прошло с прошлого раза
      * @param declination поправка от магнитного севера к истинному
-     * @param watched карта на экране
      * @param course куда человек идёт, `null`, если стоит
      */
-    public fun turned(pose: Pose, seconds: Double, declination: Double, watched: Boolean, course: Double?): Double? {
+    public fun turned(pose: Pose, seconds: Double, declination: Double, course: Double?): Double? {
         val turn = last?.let(pose::turnSince) ?: 0.0
         last = pose
-        val seen = pose.forward.takeIf { watched }?.plus(declination)
+        val seen = pose.forward?.plus(declination)
         val now = degrees?.plus(turn)
         degrees = when {
             seen != null -> now.towards(seen, seconds / TAKEN_OUT_S)
