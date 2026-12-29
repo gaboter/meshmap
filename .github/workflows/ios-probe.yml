@@ -1,0 +1,65 @@
+name: Проба для iPhone
+
+on:
+  push:
+    branches: [ios-probe]
+    paths: [ios/probe/**, .github/workflows/ios-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios/probe
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Проект Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # Подпись добавит программа установки: она своя для каждого Apple ID.
+      - name: IPA без подписи
+        run: |
+          set -o pipefail
+          xcodebuild build -project MeshmapProbe.xcodeproj -scheme MeshmapProbe \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify
+          mkdir -p build/ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/MeshmapProbe.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../meshmap-probe.ipa Payload)
+          plutil -p build/ipa/Payload/MeshmapProbe.app/Info.plist
+          lipo -info build/ipa/Payload/MeshmapProbe.app/MeshmapProbe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meshmap-probe
+          path: ios/probe/build/meshmap-probe.ipa
+          if-no-files-found: error
+
+      - name: Запуск в симуляторе
+        run: |
+          set -o pipefail
+          xcodebuild build -project MeshmapProbe.xcodeproj -scheme MeshmapProbe \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build | xcbeautify
+          phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" build/Build/Products/Debug-iphonesimulator/MeshmapProbe.app
+          xcrun simctl privacy "$phone" grant location app.meshmap.probe
+          xcrun simctl location "$phone" set 55.75,37.62
+          xcrun simctl launch "$phone" app.meshmap.probe
+          sleep 25
+          xcrun simctl io "$phone" screenshot build/screen.png
+          cat "$(xcrun simctl get_app_container "$phone" app.meshmap.probe data)/Documents/meshmap-probe.txt"
+          xcrun simctl spawn "$phone" launchctl list | grep app.meshmap.probe
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screen
+          path: ios/probe/build/screen.png
