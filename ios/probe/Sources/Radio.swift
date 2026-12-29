@@ -22,16 +22,15 @@ final class Radio: NSObject, ObservableObject {
         static let manufacturerSize = 6
     }
 
-    private static let squadKey = "android-service"
-    private static let androidSearch: TimeInterval = 20
     private static let silence: TimeInterval = 30
 
     @Published private(set) var state = "ждём"
     @Published private(set) var peers: [Peer] = []
-    @Published private(set) var searchingAndroid = false
 
-    let me: String
+    let number: Int
+    var me: String { "iPhone-\(number)" }
     var connectedCount: Int { peers.filter(\.connected).count }
+    var summary: String { peers.map { "\($0.name) \($0.connected ? "\($0.rssi)" : "нет")" }.joined(separator: ", ") }
 
     private let journal: Journal
     private var central: CBCentralManager!
@@ -41,20 +40,14 @@ final class Radio: NSObject, ObservableObject {
     private var channel: CBMutableCharacteristic?
     private var beats = 0
 
-    /// Идентификатор отряда с Android. Без него iPhone не найдёт отряд в фоне.
-    private var squad: CBUUID? {
-        get { UserDefaults.standard.string(forKey: Self.squadKey).map(CBUUID.init(string:)) }
-        set { UserDefaults.standard.set(newValue?.uuidString, forKey: Self.squadKey) }
-    }
+    /// Без него iPhone не найдёт отряд в фоне: там iOS ищет только по известному идентификатору.
+    private var squad: CBUUID?
 
     init(journal: Journal) {
         self.journal = journal
-        if let saved = UserDefaults.standard.string(forKey: "name") {
-            me = saved
-        } else {
-            me = "iPhone-\(Int.random(in: 100...999))"
-            UserDefaults.standard.set(me, forKey: "name")
-        }
+        let saved = UserDefaults.standard.integer(forKey: "number")
+        number = saved > 0 ? saved : Int.random(in: 100...999)
+        UserDefaults.standard.set(number, forKey: "number")
         super.init()
         central = CBCentralManager(delegate: self, queue: .main)
         server = CBPeripheralManager(delegate: self, queue: .main)
@@ -70,21 +63,14 @@ final class Radio: NSObject, ObservableObject {
         }
     }
 
-    /// Работает только при включённом экране: в фоне iOS не ищет без идентификатора.
-    func searchAndroid() {
-        guard central.state == .poweredOn else { return }
-        searchingAndroid = true
-        journal.add("ищу meshmap на Android")
-        central.scanForPeripherals(withServices: nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.androidSearch) { [weak self] in
-            guard let self, searchingAndroid else { return }
-            journal.add("meshmap на Android не найден")
-            search()
-        }
+    /// Ищет ещё и отряд с Android. Из ссылки известно, как он называется в эфире.
+    func join(_ service: CBUUID) {
+        guard squad != service else { return }
+        squad = service
+        search()
     }
 
     private func search() {
-        searchingAndroid = false
         guard central.state == .poweredOn else { return }
         central.stopScan()
         central.scanForPeripherals(withServices: [Air.service] + [squad].compactMap { $0 })
@@ -105,7 +91,10 @@ final class Radio: NSObject, ObservableObject {
         change(id) { peer in
             peer.name = String(sender)
             if let last = peer.heardAt, now.timeIntervalSince(last) > Self.silence {
-                journal.add("\(peer.name) молчал \(Int(now.timeIntervalSince(last))) с")
+                let seconds = Int(now.timeIntervalSince(last))
+                journal.add(.bluetooth, "peer_silent", "\(peer.name) молчал \(seconds) с", warn: true, [
+                    "peer": peer.name, "seconds": "\(seconds)",
+                ])
             }
             peer.heardAt = now
         }
@@ -131,12 +120,11 @@ extension Radio: CBCentralManagerDelegate {
         case .unsupported: state = "не поддерживается"
         default: state = "ждём"
         }
-        journal.add("Bluetooth \(state)")
+        journal.add(.bluetooth, "state", "Bluetooth \(state)")
         if central.state == .poweredOn {
             search()
         } else {
             // После выключения старые соединения недействительны.
-            searchingAndroid = false
             devices.removeAll()
             channels.removeAll()
             peers.removeAll()
@@ -149,16 +137,8 @@ extension Radio: CBCentralManagerDelegate {
         advertisementData: [String: Any],
         rssi: NSNumber
     ) {
-        let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         let hidden = advertisementData[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []
         let android = androidName(advertisementData)
-
-        if searchingAndroid {
-            guard let android, let service = services.first, service != Air.service else { return }
-            squad = service
-            journal.add("нашёлся meshmap на Android: \(android)")
-            search()
-        }
 
         guard devices[device.identifier] == nil else { return }
         let name = android ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? "iPhone"
@@ -166,7 +146,10 @@ extension Radio: CBCentralManagerDelegate {
         devices[device.identifier] = device
         device.delegate = self
         peers.append(Peer(id: device.identifier, name: name, rssi: rssi.intValue))
-        journal.add("вижу \(name), \(rssi) дБм\(hidden.isEmpty ? "" : ", у соседа приложение в фоне")")
+        journal.add(
+            .bluetooth, "peer_seen", "вижу \(name), \(rssi) дБм\(hidden.isEmpty ? "" : ", у соседа приложение в фоне")",
+            ["peer": name, "rssi": "\(rssi)", "peerHidden": "\(!hidden.isEmpty)"]
+        )
         central.connect(device)
     }
 
@@ -180,9 +163,11 @@ extension Radio: CBCentralManagerDelegate {
         let id = device.identifier
         let now = Date()
         change(id) { peer in
-            let waited = now.timeIntervalSince(peer.lostAt ?? peer.seenAt)
+            let waited = Int(now.timeIntervalSince(peer.lostAt ?? peer.seenAt))
             let what = peer.lostAt == nil ? "связь есть" : "связь вернулась"
-            journal.add("\(peer.name): \(what) через \(Int(waited)) с")
+            journal.add(.bluetooth, peer.lostAt == nil ? "link_up" : "link_back", "\(peer.name): \(what) через \(waited) с", [
+                "peer": peer.name, "seconds": "\(waited)",
+            ])
             peer.connected = true
             peer.lostAt = nil
         }
@@ -206,12 +191,13 @@ extension Radio: CBCentralManagerDelegate {
             peer.lostAt = peer.lostAt ?? Date()
             peer.heardAt = nil
         }
-        journal.add("\(name(id)): обрыв, \(error?.localizedDescription ?? "без причины")")
+        let why = error?.localizedDescription ?? "без причины"
+        journal.add(.bluetooth, "link_down", "\(name(id)): обрыв, \(why)", warn: true, ["peer": name(id), "why": why])
         guard central.state == .poweredOn else { return }
         // Этот запрос не устаревает: iOS соединит, когда сосед вернётся, даже в фоне.
         central.connect(device)
         // Перезапуск нужен, чтобы iOS снова сообщила о том же соседе с новым адресом.
-        if !searchingAndroid { search() }
+        search()
     }
 }
 
@@ -262,7 +248,7 @@ extension Radio: CBPeripheralManagerDelegate {
 
     func peripheralManager(_ server: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         if let error {
-            journal.add("не могу принимать соединения: \(error.localizedDescription)")
+            journal.add(.bluetooth, "server_failed", "не могу принимать соединения: \(error.localizedDescription)", warn: true)
             return
         }
         server.startAdvertising([
@@ -272,7 +258,11 @@ extension Radio: CBPeripheralManagerDelegate {
     }
 
     func peripheralManagerDidStartAdvertising(_ server: CBPeripheralManager, error: Error?) {
-        journal.add(error.map { "соседи меня не видят: \($0.localizedDescription)" } ?? "показываю себя соседям")
+        if let error {
+            journal.add(.bluetooth, "beacon_failed", "соседи меня не видят: \(error.localizedDescription)", warn: true)
+        } else {
+            journal.add(.bluetooth, "beacon_on", "показываю себя соседям")
+        }
     }
 
     func peripheralManager(_ server: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
@@ -289,7 +279,7 @@ extension Radio: CBPeripheralManagerDelegate {
         central: CBCentral,
         didSubscribeTo characteristic: CBCharacteristic
     ) {
-        journal.add("ко мне подключились")
+        journal.add(.bluetooth, "guest_up", "ко мне подключились")
     }
 
     func peripheralManager(
@@ -297,6 +287,6 @@ extension Radio: CBPeripheralManagerDelegate {
         central: CBCentral,
         didUnsubscribeFrom characteristic: CBCharacteristic
     ) {
-        journal.add("от меня отключились")
+        journal.add(.bluetooth, "guest_down", "от меня отключились")
     }
 }

@@ -1,7 +1,10 @@
 import UIKit
 
-/// Пишет события в файл сразу: iOS может закрыть приложение без предупреждения.
+/// Журнал в том же виде, что у приложения и сервера: docs/SERVER_PROTOCOL.md, раздел «Журнал».
+/// Пишет в файл сразу: iOS может закрыть приложение без предупреждения.
 final class Journal: ObservableObject {
+    enum Part: String { case app, gps, bluetooth, server }
+
     struct Line: Identifiable {
         let id: Int
         let text: String
@@ -14,13 +17,13 @@ final class Journal: ObservableObject {
     private let clock: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "dd.MM HH:mm:ss"
+        formatter.dateFormat = "HH:mm:ss"
         return formatter
     }()
 
     init() {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        file = folder.appendingPathComponent("meshmap-probe.txt")
+        file = folder.appendingPathComponent("meshmap-probe.jsonl")
         if !FileManager.default.fileExists(atPath: file.path) {
             // Файл должен открываться и на заблокированном телефоне.
             FileManager.default.createFile(
@@ -31,16 +34,35 @@ final class Journal: ObservableObject {
         }
     }
 
-    func add(_ text: String) {
-        let place = UIApplication.shared.applicationState == .background ? "фон  " : "экран"
-        let line = "\(clock.string(from: Date())) \(place) \(text)"
+    func add(_ part: Part, _ event: String, _ text: String, warn: Bool = false, _ data: [String: String] = [:]) {
+        let now = Date()
+        let hidden = UIApplication.shared.applicationState == .background
         count += 1
-        recent.insert(Line(id: count, text: line), at: 0)
+        recent.insert(Line(id: count, text: "\(clock.string(from: now)) \(hidden ? "фон  " : "экран") \(text)"), at: 0)
         if recent.count > 100 { recent.removeLast() }
 
-        guard let handle = try? FileHandle(forWritingTo: file) else { return }
+        let line: [String: Any] = [
+            "at": Int64(now.timeIntervalSince1970 * 1000),
+            "level": warn ? "warn" : "info",
+            "part": part.rawValue,
+            "event": event,
+            "text": text,
+            "data": data.merging(["place": hidden ? "background" : "screen"]) { own, _ in own },
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: line, options: .sortedKeys),
+              let handle = try? FileHandle(forWritingTo: file) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
-        try? handle.write(contentsOf: Data((line + "\n").utf8))
+        try? handle.write(contentsOf: json + Data("\n".utf8))
+    }
+
+    /// Только целые строки.
+    func read(from start: Int, upTo limit: Int) -> Data {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: UInt64(start))) != nil,
+              let data = try? handle.read(upToCount: limit),
+              let end = data.lastIndex(of: UInt8(ascii: "\n")) else { return Data() }
+        return data[...end]
     }
 }

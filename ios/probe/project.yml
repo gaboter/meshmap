@@ -1,6 +1,7 @@
 name: MeshmapProbe
 options:
   bundleIdPrefix: app.meshmap
+  developmentLanguage: ru
   deploymentTarget:
     iOS: "16.0"
 targets:
@@ -12,7 +13,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.meshmap.probe
         PRODUCT_NAME: MeshmapProbe
-        MARKETING_VERSION: "0.1"
+        MARKETING_VERSION: "0.2"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
@@ -20,11 +21,21 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: meshmap проба
+        CFBundleLocalizations: [ru]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [bluetooth-central, bluetooth-peripheral, location]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # На эту ссылку ведёт кнопка «Открыть в meshmap» со страницы сервера.
+        CFBundleURLTypes:
+          - CFBundleURLName: app.meshmap.link
+            CFBundleURLSchemes: [meshmap]
+        # Сервер дома отвечает по http. Журнал зашифрован ключом отряда ещё до отправки.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Чтобы отправить журнал на сервер отряда.
+        NSCameraUsageDescription: Чтобы отсканировать QR-код отряда.
         NSBluetoothAlwaysUsageDescription: Чтобы находить соседние телефоны.
         NSLocationWhenInUseUsageDescription: Чтобы проверить GPS с погашенным экраном.
