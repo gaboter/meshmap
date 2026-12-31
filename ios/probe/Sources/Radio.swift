@@ -67,6 +67,7 @@ final class Radio: NSObject, ObservableObject {
     func join(_ service: CBUUID) {
         guard squad != service else { return }
         squad = service
+        journal.add(.bluetooth, "search_squad", "ищу отряд по Bluetooth")
         search()
     }
 

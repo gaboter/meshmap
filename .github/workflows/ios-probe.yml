@@ -23,6 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Ключи как у ядра
+        run: |
+          swiftc -o /tmp/keys Sources/SquadLink.swift check/main.swift
+          /tmp/keys check/links.txt
+
       - name: Проект Xcode
         run: |
           brew install xcodegen

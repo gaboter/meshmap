@@ -26,7 +26,7 @@ struct SquadLink {
         guard let squad = parts.first else { throw Problem.foreign }
 
         if squad.isEmpty { throw parts.count == 2 ? Problem.noSquad : Problem.foreign }
-        let secret = SymmetricKey(data: try Self.secret(String(squad)))
+        let keys = try Self.keys(String(squad))
         guard parts.count == 2 else { throw Problem.noServer }
         guard let card = Data(base64Link: String(parts[1])) else { throw Problem.foreign }
 
@@ -37,14 +37,15 @@ struct SquadLink {
         addresses = try (0..<count).map { _ in try reader.text() }
         guard !addresses.isEmpty else { throw Problem.noServer }
 
-        filesKey = Self.derive(secret, "files", 32)
-        var id = Self.derive(secret, "service", 16).withUnsafeBytes { [UInt8]($0) }
+        filesKey = Self.derive(keys.current, "files", 32)
+        var id = Self.derive(keys.network, "service", 16).withUnsafeBytes { [UInt8]($0) }
         id[6] = id[6] & 0x0F | 0x40
         id[8] = id[8] & 0x3F | 0x80
         service = CBUUID(data: Data(id))
     }
 
-    private static func secret(_ squad: String) throws -> Data {
+    /// Капитан может сменить код отряда. Данные закрывает нынешний ключ, а в Bluetooth отряд узнают по самому первому.
+    private static func keys(_ squad: String) throws -> (current: SymmetricKey, network: SymmetricKey) {
         let parts = squad.split(separator: ":", maxSplits: 1)
         guard parts.count == 2, parts[0].hasPrefix("MESHMAP"), let version = Int(parts[0].dropFirst(7)) else {
             throw Problem.foreign
@@ -52,7 +53,13 @@ struct SquadLink {
         guard version <= 2 else { throw Problem.newer }
         guard let bytes = Data(base64Link: String(parts[1])) else { throw Problem.foreign }
         var reader = Reader(bytes)
-        return try reader.take(32)
+        let current = SymmetricKey(data: try reader.take(32))
+        guard version == 2 else { return (current, current) }
+        // Ключ создателя, начало, длительность, название и номер кода пробе не нужны.
+        _ = try reader.take(32 + 4 + 4)
+        _ = try reader.text()
+        _ = try reader.take(2)
+        return (current, SymmetricKey(data: try reader.take(32)))
     }
 
     private static func derive(_ secret: SymmetricKey, _ label: String, _ size: Int) -> SymmetricKey {
