@@ -13,6 +13,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.encodeUtf8
 import okio.IOException
 
@@ -93,6 +94,10 @@ class AppleNetTest {
             guest.shakeHands()
             while (true) {
                 val (kind, body) = guest.frame()
+                if (kind == PING) {
+                    guest.say(byteArrayOf((0x80 or PONG).toByte(), body.size.toByte()) + body)
+                    continue
+                }
                 heard.trySend(if (kind == CLOSE) "конец" else body.decodeToString())
                 if (kind == CLOSE) break
                 guest.say(byteArrayOf((0x80 or kind).toByte(), body.size.toByte()) + body)
@@ -106,7 +111,10 @@ class AppleNetTest {
         repeat(20) { assertTrue(socket.send("$it".encodeToByteArray())) }
         assertTrue(socket.close())
         assertEquals(false, socket.send("поздно"))
-        assertEquals(listOf("раз") + List(20) { "$it" } + "конец", List(22) { heard.receive() })
+        // Если не дождёмся всего, по списку будет видно, чего не хватило.
+        val all = mutableListOf<String>()
+        withTimeoutOrNull(10_000) { while (all.lastOrNull() != "конец") all += heard.receive() }
+        assertEquals(listOf("раз") + List(20) { "$it" } + "конец", all)
         while (!news.receive().startsWith("закрыто")) Unit
         socket.cancel()
         platform.posix.sleep(1u)
@@ -162,5 +170,7 @@ class AppleNetTest {
 
     private companion object {
         const val CLOSE = 8
+        const val PING = 9
+        const val PONG = 10
     }
 }

@@ -1,5 +1,7 @@
 package app.meshmap.net
 
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.convert
 import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.Foundation.NSHTTPURLResponse
@@ -14,7 +16,12 @@ import platform.Foundation.NSURLSessionWebSocketCloseCodeNormalClosure
 import platform.Foundation.NSURLSessionWebSocketDelegateProtocol
 import platform.Foundation.NSURLSessionWebSocketMessage
 import platform.Foundation.NSURLSessionWebSocketTask
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
+import platform.darwin.dispatch_get_global_queue
+import platform.darwin.dispatch_time
+import platform.posix.QOS_CLASS_DEFAULT
 
 /** Раздаёт события сети открытым WebSocket. */
 internal class OpenSockets : NSObject(), NSURLSessionWebSocketDelegateProtocol {
@@ -58,6 +65,8 @@ internal class AppleSocket(
     private var isOpen = false
     private var sending = false
     private var closing = false
+    private var sayingGoodbye = false
+    private var saidGoodbye = false
     private var over = false
 
     override fun send(text: String): Boolean = enqueue(NSURLSessionWebSocketMessage(string = text))
@@ -88,10 +97,7 @@ internal class AppleSocket(
         if (!isOpen || sending || over) return
         val message = waiting.removeFirstOrNull()
         if (message == null) {
-            if (closing) {
-                task.cancelWithCloseCode(NSURLSessionWebSocketCloseCodeNormalClosure, reason = null)
-                finishLater("закрыто, код $NSURLSessionWebSocketCloseCodeNormalClosure")
-            }
+            if (closing) sayGoodbye()
             return
         }
         sending = true
@@ -99,6 +105,25 @@ internal class AppleSocket(
             lock.held { sending = false }
             if (error == null) pump() else failed(error)
         }
+    }
+
+    /**
+     * Закрываясь, система может бросить то, что уже взяла, но ещё не отправила. Поэтому сначала ждём ответа на ping:
+     * раз он пришёл, дошло и всё, что было до него.
+     */
+    @OptIn(ExperimentalForeignApi::class)
+    private fun sayGoodbye() {
+        if (sayingGoodbye) return
+        sayingGoodbye = true
+        val close = {
+            val first = lock.held { !saidGoodbye.also { saidGoodbye = true } }
+            if (first) {
+                task.cancelWithCloseCode(NSURLSessionWebSocketCloseCodeNormalClosure, reason = null)
+                finishLater("закрыто, код $NSURLSessionWebSocketCloseCodeNormalClosure")
+            }
+        }
+        task.sendPingWithPongReceiveHandler { close() }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, PONG_WAIT_NS), dispatch_get_global_queue(QOS_CLASS_DEFAULT.convert(), 0u)) { close() }
     }
 
     // --- Новости
@@ -149,5 +174,6 @@ internal class AppleSocket(
 
     private companion object {
         const val SWITCHED = 101L
+        const val PONG_WAIT_NS = 2_000_000_000L
     }
 }
