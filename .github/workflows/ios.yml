@@ -57,7 +57,7 @@ jobs:
         run: |
           set -o pipefail
           xcodegen generate
-          xcodebuild build -project meshmap.xcodeproj -scheme meshmap \
+          xcodebuild build-for-testing -project meshmap.xcodeproj -scheme meshmap \
             -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/xcode | xcbeautify --quieter
       - name: Запуск в симуляторе
         working-directory: app/ios

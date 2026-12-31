@@ -72,3 +72,24 @@ targets:
         NSCameraUsageDescription: Чтобы отсканировать код отряда.
         NSBluetoothAlwaysUsageDescription: Чтобы обмениваться местом с отрядом без интернета.
         NSLocationWhenInUseUsageDescription: Чтобы показать вас на карте себе и отряду, в том числе с погашенным экраном.
+  # Обход экранов в симуляторе.
+  walk:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: meshmap
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.meshmap.walk
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: meshmap
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+schemes:
+  meshmap:
+    build:
+      targets:
+        meshmap: all
+    test:
+      targets: [walk]
