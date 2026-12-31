@@ -11,7 +11,8 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl spawn "$phone" defaults write -g AppleLanguages -array ru
 xcrun simctl install "$phone" build/xcode/Build/Products/Debug-iphonesimulator/meshmap.app
 xcrun simctl privacy "$phone" grant location app.meshmap
-xcrun simctl location "$phone" set 55.75,37.62
+# Игрок идёт, а не стоит: iPhone присылает новое место, только когда оно меняется.
+xcrun simctl location "$phone" start --speed=2 --interval=1 55.7500,37.6200 55.7520,37.6230 55.7500,37.6260 55.7520,37.6290 55.7500,37.6320
 
 passed=0
 xcodebuild test-without-building -project meshmap.xcodeproj -scheme meshmap \
@@ -22,7 +23,7 @@ xcrun xcresulttool export attachments --path "$out/walk.xcresult" --output-path 
 rm -rf "$out/walk.xcresult"
 # Журнал приложения и отчёты о падениях.
 data=$(xcrun simctl get_app_container "$phone" app.meshmap data)
-find "$data" -name '*.log' -path '*journal*' -exec cp {} "$out/" \; || true
+find "$data" -name '*.jsonl' -path '*journal*' -exec cp {} "$out/" \; || true
 find ~/Library/Logs/DiagnosticReports -name 'meshmap*' -exec cp {} "$out/" \; || true
 grep -E "error:|Test Case|passed|failed" "$out/walk.log" | tail -40
 exit "$passed"

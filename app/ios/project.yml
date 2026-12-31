@@ -86,6 +86,8 @@ targets:
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_TARGET_NAME: meshmap
+        # Открывать ссылки тест умеет с 16.4.
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 schemes:
   meshmap:

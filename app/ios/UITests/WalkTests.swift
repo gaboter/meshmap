@@ -87,6 +87,82 @@ final class WalkTests: XCTestCase {
         shot("После перезапуска")
     }
 
+    /// Идёт после [testWalk]: отряд уже есть.
+    func testWalkFurther() throws {
+        app.launch()
+        XCTAssertTrue(find("Настройки").waitForExistence(timeout: 30), "Карта не открылась")
+        Thread.sleep(forTimeInterval: 8)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.4)).press(forDuration: 1.5)
+        Thread.sleep(forTimeInterval: 1)
+        shot("Долгое нажатие")
+        if find("Медик").exists {
+            tap("Медик")
+            Thread.sleep(forTimeInterval: 2)
+            shot("Метка на карте")
+        }
+
+        tap("Настройки")
+        tap("Треки")
+        tap("Записать трек")
+        Thread.sleep(forTimeInterval: 5)
+        shot("Трек пишется")
+        tap("Назад")
+
+        tap("Карта")
+        tap("Спутник")
+        tap("Офлайн-карты")
+        tap("Выбрать участок")
+        Thread.sleep(forTimeInterval: 6)
+        shot("Участок")
+        tap("Назад")
+        tap("Назад")
+        tap("Мои карты")
+        tap("Добавить карту")
+        shot("Какую карту добавить")
+        tap("Файл карты")
+        Thread.sleep(forTimeInterval: 4)
+        shot("Выбор файла")
+        close()
+        tap("Назад")
+        tap("Назад")
+        tap("Назад")
+
+        tap("Отряд")
+        tap("Код отряда")
+        tap("Поделиться")
+        Thread.sleep(forTimeInterval: 4)
+        shot("Поделиться")
+        close()
+        tap("Назад")
+        tap("Сервер")
+        tap("Сканировать код")
+        answerPhone()
+        Thread.sleep(forTimeInterval: 2)
+        shot("Сканер")
+        tap("Назад")
+
+        // Испорченная ссылка: приложение должно открыться и объяснить, что не так.
+        app.open(try XCTUnwrap(URL(string: "meshmap://open#test")))
+        Thread.sleep(forTimeInterval: 4)
+        shot("Открыли по ссылке")
+        XCTAssertTrue(find("Это не код meshmap").exists, "Ссылка не дошла до приложения")
+        tap("Понятно")
+
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 12)
+        app.activate()
+        Thread.sleep(forTimeInterval: 4)
+        shot("Вернулись")
+    }
+
+    /// Закрывает системное окно: кнопкой, а если её нет, то движением вниз.
+    private func close() {
+        let names = ["Close", "Cancel", "Закрыть", "Отменить", "Отмена"]
+        let button = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+        if button.waitForExistence(timeout: 3) { button.tap() } else { app.swipeDown(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 2)
+    }
+
     private func find(_ name: String) -> XCUIElement {
         let named = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")
         return app.descendants(matching: .any).matching(named).firstMatch

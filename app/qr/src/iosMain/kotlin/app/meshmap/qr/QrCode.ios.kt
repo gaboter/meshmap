@@ -53,8 +53,11 @@ internal actual fun encodeQr(text: String): QrMatrix {
     val picture = checkNotNull(filter.outputImage) { "Текст не помещается в код" }
     // Одна клетка кода здесь ровно один пиксель.
     val side = picture.extent.useContents { size.width.toInt() }
-    val software = CIContext.contextWithOptions(mapOf(kCIContextUseSoftwareRenderer to true))
-    val image = checkNotNull(software.createCGImage(picture, fromRect = picture.extent))
+    // Без видеоядра, чтобы код рисовался и в фоне. Где так нельзя, система выберет сама.
+    val image = listOf(mapOf<Any?, Any?>(kCIContextUseSoftwareRenderer to true), emptyMap()).firstNotNullOfOrNull {
+        CIContext.contextWithOptions(it).createCGImage(picture, fromRect = picture.extent)
+    }
+    checkNotNull(image) { "Код не нарисовался" }
     val shades = ByteArray(side * side)
     shades.usePinned {
         val gray = CGColorSpaceCreateDeviceGray()

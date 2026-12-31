@@ -4,8 +4,8 @@ plugins {
 }
 
 kotlin {
-    // Тестам в симуляторе. Приложению то же самое даёт project.yml.
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.all { linkerOpts("-lsqlite3") } }
+    // Тестам в симуляторе. Приложению то же самое даёт project.yml, а расширений SQLite в системной библиотеке нет, и мы их не зовём.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.all { linkerOpts("-lsqlite3", "-U", "_sqlite3_load_extension") } }
 
     sourceSets {
         commonMain.dependencies {
