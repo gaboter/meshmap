@@ -4,8 +4,10 @@ plugins {
 }
 
 kotlin {
-    // Тестам в симуляторе. Приложению то же самое даёт project.yml, а расширений SQLite в системной библиотеке нет, и мы их не зовём.
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.all { linkerOpts("-lsqlite3", "-U", "_sqlite3_load_extension") } }
+    // Системная SQLite на iPhone собрана без расширений, и библиотека с ней не работает. Поэтому берём ту, что внутри ядра,
+    // как и само приложение. Для тестов ядро надо собрать заранее, см. .github/workflows/ios.yml.
+    val core = layout.settingsDirectory.dir("../core/target/aarch64-apple-ios-sim/release").asFile
+    iosSimulatorArm64().binaries.all { linkerOpts("-L$core", "-lmeshmap") }
 
     sourceSets {
         commonMain.dependencies {

@@ -21,7 +21,10 @@ xcodebuild test-without-building -project meshmap.xcodeproj -scheme meshmap \
 
 xcrun xcresulttool export attachments --path "$out/walk.xcresult" --output-path "$out/shots" || true
 rm -rf "$out/walk.xcresult"
-# Журнал приложения и отчёты о падениях.
+# Журнал приложения, отчёты о падениях и жалобы системы на окна.
+xcrun simctl spawn "$phone" log show --last 25m --style compact \
+    --predicate 'process == "meshmap" AND (eventMessage CONTAINS[c] "attempt to present" OR eventMessage CONTAINS[c] "exception")' \
+    > "$out/system.log" 2>&1 || true
 data=$(xcrun simctl get_app_container "$phone" app.meshmap data)
 find "$data" -name '*.jsonl' -path '*journal*' -exec cp {} "$out/" \; || true
 find ~/Library/Logs/DiagnosticReports -name 'meshmap*' -exec cp {} "$out/" \; || true

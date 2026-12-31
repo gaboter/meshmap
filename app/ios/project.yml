@@ -40,7 +40,8 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/build/core/$(PLATFORM_NAME)
         FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shell/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
-        OTHER_LDFLAGS: $(inherited) -framework Meshmap -lsqlite3
+        # SQLite для плиток берётся из ядра: системная собрана без расширений, и библиотека с ней не работает.
+        OTHER_LDFLAGS: $(inherited) -framework Meshmap
         # Симулятор только для чипов Apple: ядро и общий код под Intel не собираем.
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
     info:

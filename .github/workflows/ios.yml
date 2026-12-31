@@ -76,6 +76,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ios-tools
         with: { target: aarch64-apple-ios-sim }
+      - name: Ядро, в нём SQLite для тестов
+        working-directory: core
+        run: IPHONEOS_DEPLOYMENT_TARGET=16.0 cargo rustc --release -p meshmap-ffi --target aarch64-apple-ios-sim --crate-type staticlib
       - name: Тесты в симуляторе
         working-directory: app
         run: |

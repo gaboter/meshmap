@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -110,8 +111,13 @@ private class FakeShelf : TileShelf {
     override fun clearViewed() = Unit
     override fun regions() = stored.value
 
-    override fun addRegion(name: String, bounds: Bounds, now: Long) =
-        stored.update { listOf(StoredRegion(it.size + 1L, name, bounds, now, null, 0)) + it }
+    /** Номера, как и в настоящей базе, не повторяются. */
+    private val lastId = MutableStateFlow(0L)
+
+    override fun addRegion(name: String, bounds: Bounds, now: Long) {
+        val id = lastId.updateAndGet { it + 1 }
+        stored.update { listOf(StoredRegion(id, name, bounds, now, null, 0)) + it }
+    }
 
     // Часы за тест могли не сдвинуться, поэтому обновление начинается чуть позже.
     override fun restartRegion(id: Long, now: Long) = change(id) { StoredRegion(id, it.name, it.bounds, now + 1, it.savedAt?.coerceAtMost(now), it.bytes) }

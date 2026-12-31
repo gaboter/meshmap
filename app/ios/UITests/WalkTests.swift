@@ -114,7 +114,9 @@ final class WalkTests: XCTestCase {
         tap("Выбрать участок")
         Thread.sleep(forTimeInterval: 6)
         shot("Участок")
-        tap("Назад")
+        tap("Скачать")
+        Thread.sleep(forTimeInterval: 30)
+        shot("Участок скачан")
         tap("Назад")
         tap("Мои карты")
         tap("Добавить карту")
@@ -139,7 +141,7 @@ final class WalkTests: XCTestCase {
         answerPhone()
         Thread.sleep(forTimeInterval: 2)
         shot("Сканер")
-        tap("Назад")
+        tap("Отмена")
 
         // Испорченная ссылка: приложение должно открыться и объяснить, что не так.
         app.open(try XCTUnwrap(URL(string: "meshmap://open#test")))
@@ -165,7 +167,9 @@ final class WalkTests: XCTestCase {
 
     private func find(_ name: String) -> XCUIElement {
         let named = NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")
-        return app.descendants(matching: .any).matching(named).firstMatch
+        // У строки с кнопкой бывает такая же подпись, а нажимать надо кнопку.
+        let button = app.buttons.matching(named).firstMatch
+        return button.exists ? button : app.descendants(matching: .any).matching(named).firstMatch
     }
 
     private func tap(_ name: String, line: UInt = #line) {

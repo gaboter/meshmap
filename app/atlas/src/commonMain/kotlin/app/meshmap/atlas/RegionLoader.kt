@@ -11,14 +11,13 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,7 +33,9 @@ internal class RegionLoader(
 
     private val states = MutableStateFlow<Map<Long, RegionState>>(emptyMap())
     private val stored = MutableStateFlow<List<StoredRegion>>(emptyList())
-    private val wakeUp = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Помнит сигнал, даже если его подали, пока никто не ждал. */
+    private val wakeUp = Channel<Unit>(Channel.CONFLATED)
 
     override val viewed: MutableStateFlow<ViewedTiles> = MutableStateFlow(ViewedTiles(settings.saveViewed, 0))
 
@@ -52,7 +53,7 @@ internal class RegionLoader(
             countViewed()
             while (true) {
                 val next = stored.value.lastOrNull { !it.isReady && states.value[it.id] !is RegionState.NoSpace }
-                if (next == null) wakeUp.first() else load(next)
+                if (next == null) wakeUp.receive() else load(next)
             }
         }
     }
@@ -88,7 +89,7 @@ internal class RegionLoader(
         scope.launch(Dispatchers.IO) {
             action()
             reload()
-            wakeUp.emit(Unit)
+            wakeUp.send(Unit)
         }
     }
 
