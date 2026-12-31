@@ -27,7 +27,7 @@ internal class Outbox(private val transmit: (ByteArray) -> Boolean) {
         }
     }
 
-    private companion object {
+    companion object {
         const val CAPACITY = 256
     }
 }

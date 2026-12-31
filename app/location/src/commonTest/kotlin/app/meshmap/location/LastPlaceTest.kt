@@ -1,7 +1,8 @@
 package app.meshmap.location
 
-import java.io.File
-import kotlin.io.path.createTempDirectory
+import okio.FileSystem
+import okio.SYSTEM
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,12 +10,13 @@ import kotlin.test.assertNull
 
 class LastPlaceTest {
 
-    private val folder = createTempDirectory("last-place").toFile()
-    private val file = File(folder, "last-place")
+    private val disk = FileSystem.SYSTEM
+    private val folder = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "last-place-${Random.nextLong()}"
+    private val file = folder / "last-place"
 
     @AfterTest
     fun clean() {
-        folder.deleteRecursively()
+        disk.deleteRecursively(folder)
     }
 
     private fun fix(lat: Double, speed: Double = 0.0, course: Double? = null) =
@@ -34,10 +36,18 @@ class LastPlaceTest {
         assertEquals(fix(10.0), LastPlace(file).read())
     }
 
+    /** Файл старой версии должен прочитаться, а новый быть таким же. */
+    @Test
+    fun file_looks_the_same_as_before() {
+        LastPlace(file).save(fix(10.5))
+        assertEquals("10.5 -20.25 4.5 1000", disk.read(file) { readUtf8() })
+    }
+
     @Test
     fun no_place_before_the_first_one_and_in_a_broken_file() {
         assertNull(LastPlace(file).read())
-        file.writeText("10.0 -20")
+        disk.createDirectories(folder)
+        disk.write(file) { writeUtf8("10.0 -20") }
         assertNull(LastPlace(file).read())
     }
 }

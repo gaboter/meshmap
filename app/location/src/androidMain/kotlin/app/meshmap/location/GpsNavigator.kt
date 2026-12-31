@@ -29,8 +29,8 @@ import app.meshmap.journal.Journal
 import app.meshmap.journal.Part
 import app.meshmap.journal.info
 import app.meshmap.journal.warn
-import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import okio.Path.Companion.toOkioPath
 
 /** Место по спутникам, а направление взгляда по положению телефона. */
 class GpsNavigator(private val context: Context, private val journal: Journal) : Navigator {
@@ -41,7 +41,7 @@ class GpsNavigator(private val context: Context, private val journal: Journal) :
     private val compass = Compass(context, handler, ::onPose)
     private val gaze = Gaze()
     private val course = Course()
-    private val lastPlace = LastPlace(File(context.filesDir, "last-place"))
+    private val lastPlace = LastPlace(context.filesDir.toOkioPath() / "last-place")
 
     private var wanted = false
     private var running = false
