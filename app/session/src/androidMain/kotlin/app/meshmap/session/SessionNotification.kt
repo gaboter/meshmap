@@ -9,20 +9,13 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import app.meshmap.engine.Vitals
 
-/** Что открыть в приложении по кнопке уведомления. */
-public enum class NotificationPage {
-    Vitals;
+private const val PAGE = "page"
 
-    public companion object {
-        private const val EXTRA = "page"
+/** `null`: приложение открыли не кнопкой. */
+public fun Intent.notificationPage(): NotificationPage? = NotificationPage.entries.find { it.name == getStringExtra(PAGE) }
 
-        /** `null`: приложение открыли не кнопкой. */
-        public fun of(intent: Intent): NotificationPage? = entries.find { it.name == intent.getStringExtra(EXTRA) }
-
-        internal fun intent(context: Context, page: NotificationPage?): Intent? =
-            context.packageManager.getLaunchIntentForPackage(context.packageName)?.putExtra(EXTRA, page?.name)
-    }
-}
+internal fun openIntent(context: Context, page: NotificationPage?): Intent? =
+    context.packageManager.getLaunchIntentForPackage(context.packageName)?.putExtra(PAGE, page?.name)
 
 /** Рисует уведомление игры. */
 internal class SessionNotification(private val context: Context) {
@@ -60,7 +53,7 @@ internal class SessionNotification(private val context: Context) {
     }
 
     private fun open(): PendingIntent? =
-        NotificationPage.intent(context, null)?.let { PendingIntent.getActivity(context, 0, it, FLAGS) }
+        openIntent(context, null)?.let { PendingIntent.getActivity(context, 0, it, FLAGS) }
 
     companion object {
         const val ID = 1

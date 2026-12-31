@@ -41,6 +41,8 @@ import app.meshmap.server.WebSocketServerLink
 import app.meshmap.session.DeviceSession
 import app.meshmap.session.GameSession
 import app.meshmap.session.Presence
+import app.meshmap.session.ServicePresence
+import app.meshmap.shell.JournalExporter
 import app.meshmap.update.GitHubUpdates
 import app.meshmap.update.Updates
 import app.meshmap.update.isOurUpdate
@@ -48,6 +50,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
@@ -61,10 +65,24 @@ val appModule = module {
     single { DeviceInfo.of(androidContext()) }
     single { FileJournal(File(androidContext().filesDir, "journal")) }
     single<Journal> { get<FileJournal>() }
+    single {
+        val journal = get<FileJournal>()
+        // Папка указана в shared_files.xml.
+        val file = File(androidContext().filesDir, "journal/shared/meshmap-журнал.txt")
+        JournalExporter {
+            withContext(Dispatchers.IO) {
+                try {
+                    journal.export(file).path
+                } catch (_: ExecutionException) {
+                    null
+                }
+            }
+        }
+    }
 
     single<Radio> { BleRadio(androidContext(), get()) }
     single<Navigator> { GpsNavigator(androidContext(), get()) }
-    single { Presence(androidContext(), get()) }
+    single<Presence> { ServicePresence(androidContext(), get()) }
     single {
         val phone = get<DeviceInfo>()
         WebSocketServerLink(OkHttpClient(), PhoneInfo(phone.device, phone.system, phone.app), get(), get(), get<PastVpn>())

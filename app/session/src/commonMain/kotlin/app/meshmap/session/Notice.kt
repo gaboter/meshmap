@@ -68,7 +68,7 @@ private val RadioStatus.trouble: String
 private val GpsStatus.sentence: String
     get() = when (this) {
         is GpsStatus.Searching -> "Ищем спутники, нужно открытое небо"
-        is GpsStatus.Found -> "${satellites(satellites)}, точность ${accuracy.roundToInt()} м"
+        is GpsStatus.Found -> satellites?.let { "${satellites(it)}, точность ${accuracy.roundToInt()} м" } ?: accuracyText
         GpsStatus.Off, GpsStatus.Denied -> short
     }
 
@@ -84,8 +84,10 @@ private val GpsStatus.short: String
         GpsStatus.Off -> "GPS выключен"
         GpsStatus.Denied -> "GPS не разрешён"
         is GpsStatus.Searching -> "ищем спутники"
-        is GpsStatus.Found -> satellites(satellites)
+        is GpsStatus.Found -> satellites?.let(::satellites) ?: accuracyText
     }
+
+private val GpsStatus.Found.accuracyText get() = "Точность ${accuracy.roundToInt()} м"
 
 private fun people(count: Int) = "$count ${if (count.isFew) "человека" else "человек"}"
 

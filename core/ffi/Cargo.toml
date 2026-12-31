@@ -10,5 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 meshmap-engine.workspace = true
-jni.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+jni.workspace = true

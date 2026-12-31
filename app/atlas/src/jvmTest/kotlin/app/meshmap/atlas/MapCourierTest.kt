@@ -292,7 +292,7 @@ private class FakeServer : MapServer {
     @Volatile var hang = false
     @Volatile var calls = 0
 
-    override suspend fun download(file: ServerFile, into: File, onProgress: (bytes: Long) -> Unit) {
+    override suspend fun download(file: ServerFile, into: Path, onProgress: (bytes: Long) -> Unit) {
         calls++
         if (hang) awaitCancellation()
         troubles.removeFirstOrNull()?.let { throw it }

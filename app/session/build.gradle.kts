@@ -10,10 +10,10 @@ kotlin {
         commonMain.dependencies {
             api(projects.engine)
             api(projects.server)
+            api(projects.bluetooth)
+            api(projects.location)
         }
         androidMain.dependencies {
-            implementation(projects.bluetooth)
-            implementation(projects.location)
             implementation(projects.geo)
             implementation(libs.androidx.core)
             implementation(libs.coroutines.android)

@@ -1,0 +1,4 @@
+build/
+Generated/
+Info.plist
+*.xcodeproj/

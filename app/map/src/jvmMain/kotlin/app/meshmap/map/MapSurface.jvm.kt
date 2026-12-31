@@ -169,3 +169,6 @@ private fun DrawScope.drawGround(image: ImageBitmap, corners: List<Offset>, alph
 
 private fun DrawScope.drawCentered(image: ImageBitmap, at: Offset) =
     drawImage(image, at - Offset(image.width / 2f, image.height / 2f))
+
+@Composable
+public actual fun KeepMap(camera: MapCamera, content: @Composable () -> Unit): Unit = content()

@@ -1,7 +1,15 @@
 plugins {
-    id("meshmap.device")
+    id("meshmap.shared")
 }
 
-dependencies {
-    implementation(projects.journal)
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation(projects.journal)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.core)
+            implementation(libs.coroutines.android)
+        }
+    }
 }

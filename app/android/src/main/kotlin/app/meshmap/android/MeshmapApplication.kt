@@ -7,6 +7,7 @@ import app.meshmap.journal.recordCrashes
 import app.meshmap.journal.recordStart
 import app.meshmap.map.setUpMapNetwork
 import app.meshmap.server.watchNetwork
+import app.meshmap.shell.shareMyColor
 import app.meshmap.update.GitHubUpdates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

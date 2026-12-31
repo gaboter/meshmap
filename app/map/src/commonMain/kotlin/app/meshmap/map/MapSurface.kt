@@ -23,3 +23,7 @@ public expect fun MapSurface(
     onLongPress: (Place, Offset) -> Unit,
     modifier: Modifier = Modifier,
 )
+
+/** Пока на экране [content], карта с этой [camera] загружается один раз, даже если с неё уходят в настройки. */
+@Composable
+public expect fun KeepMap(camera: MapCamera, content: @Composable () -> Unit)

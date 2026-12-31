@@ -41,6 +41,7 @@ dependencies {
     implementation(projects.journal)
     implementation(projects.update)
     implementation(projects.session)
+    implementation(projects.shell)
     implementation(projects.preferences)
     implementation(projects.design)
     implementation(projects.map)

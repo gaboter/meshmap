@@ -12,6 +12,9 @@ kotlin {
     }
     // Windows: только для отладки экранов, см. модуль :preview.
     jvm()
+    // Проверить код для iPhone можно и на Windows, а собрать приложение только на Mac.
+    iosArm64()
+    iosSimulatorArm64()
     jvmToolchain(17)
     explicitApiWarning()
 

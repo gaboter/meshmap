@@ -37,7 +37,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import java.io.ByteArrayOutputStream
-import java.io.File
+import okio.Path
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.Base64
@@ -148,7 +148,8 @@ public class WebSocketServerLink(
         HandOver.NoAnswer
     }
 
-    override suspend fun download(file: ServerFile, into: File, onProgress: (bytes: Long) -> Unit): Unit = withContext(Dispatchers.IO) {
+    override suspend fun download(file: ServerFile, into: Path, onProgress: (bytes: Long) -> Unit): Unit = withContext(Dispatchers.IO) {
+        val into = into.toFile()
         if (into.length() == file.bytes) return@withContext
         RandomAccessFile(into, "rw").use { out ->
             // Часть, которую не успели дописать, качаем заново.

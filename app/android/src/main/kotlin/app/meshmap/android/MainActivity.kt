@@ -23,6 +23,10 @@ import app.meshmap.feature.game.LocalDeviceControls
 import app.meshmap.feature.settings.UpdateViewModel
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.session.GameSession
+import app.meshmap.shell.AskAboutMap
+import app.meshmap.shell.MeshmapApp
+import app.meshmap.shell.OpenRequest
+import app.meshmap.shell.UpdateFlow
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -32,7 +36,7 @@ class MainActivity : ComponentActivity() {
     private val preferences: UserPreferences by inject()
     private val controls = SystemControls(this) { session.refreshDevices() }
     private val updates: UpdateViewModel by viewModel()
-    private val installer = UpdateInstaller(this) { allowed -> updates.continueInstall(allowed) }
+    private val installer = ApkInstaller(this) { allowed -> updates.continueInstall(allowed) }
     private val incoming: IncomingMaps by inject()
     private val mapNotification: MapNotification by inject()
     private var asked by mutableStateOf<OpenRequest?>(null)

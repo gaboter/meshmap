@@ -16,6 +16,7 @@ import app.meshmap.server.ServerFile
 import app.meshmap.server.ServerStatus
 import java.io.File
 import java.io.IOException
+import okio.Path.Companion.toOkioPath
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -204,7 +205,7 @@ public class MapCourier(
             val had = part.length()
             progress(had)
             try {
-                server.download(file, part, ::progress)
+                server.download(file, part.toOkioPath(), ::progress)
                 if (part.fingerprint() == file.id) return null
                 part.delete()
                 throw IOException("Отпечаток не совпал")

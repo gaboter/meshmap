@@ -83,9 +83,8 @@ internal class KeptMap(val camera: MapCamera, private val context: Context) {
 
 internal val LocalKeptMap = staticCompositionLocalOf<KeptMap?> { null }
 
-/** Пока на экране [content], карта с этой [camera] загружается один раз, даже если с неё уходят в настройки. */
 @Composable
-public fun KeepMap(camera: MapCamera, content: @Composable () -> Unit) {
+public actual fun KeepMap(camera: MapCamera, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val kept = remember(camera) { KeptMap(camera, context) }
     DisposableEffect(kept) { onDispose(kept::release) }

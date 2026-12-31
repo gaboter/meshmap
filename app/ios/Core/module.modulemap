@@ -1,0 +1,5 @@
+module MeshmapCore {
+    header "meshmap_core.h"
+    link "meshmap"
+    export *
+}

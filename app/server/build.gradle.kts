@@ -8,6 +8,7 @@ kotlin {
         commonMain.dependencies {
             api(projects.engine)
             api(projects.journal)
+            api(projects.net)
             implementation(libs.serialization.json)
         }
         // Сеть и шифрование на Android и Windows одинаковы.

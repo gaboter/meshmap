@@ -5,13 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import androidx.compose.runtime.Composable
 import androidx.core.app.NotificationCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.meshmap.atlas.IncomingMaps
 import app.meshmap.atlas.MapQuestion
 import app.meshmap.design.formatSize
-import app.meshmap.feature.maps.MapQuestionDialog
 import app.meshmap.feature.maps.title
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,19 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-/** Боец прислал карту: спрашиваем поверх любого экрана. */
-@Composable
-internal fun AskAboutMap(incoming: IncomingMaps) {
-    val question = incoming.question.collectAsStateWithLifecycle().value ?: return
-    MapQuestionDialog(
-        question = question,
-        onDownload = { incoming.download(question.id) },
-        onDecline = { incoming.decline(question.id) },
-        onPostpone = { incoming.postpone(question.id) },
-    )
-}
-
-/** Тот же вопрос уведомлением, когда приложения нет на экране. Без разрешения игрок увидит вопрос, когда вернётся. */
+/** Вопрос о карте от бойца уведомлением, когда приложения нет на экране. Без разрешения игрок увидит вопрос, когда вернётся. */
 class MapNotification(private val context: Context, incoming: IncomingMaps, scope: CoroutineScope) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val onScreen = MutableStateFlow(false)

@@ -78,9 +78,10 @@ public data class SelfPlace(
 
 public enum class RadioStatus { Ready, Off, Denied, Unsupported }
 
+/** Число спутников `null` на iPhone: он его не сообщает. */
 public sealed interface GpsStatus {
     public data object Off : GpsStatus
     public data object Denied : GpsStatus
-    public data class Searching(val satellites: Int) : GpsStatus
-    public data class Found(val satellites: Int, val accuracy: Double) : GpsStatus
+    public data class Searching(val satellites: Int?) : GpsStatus
+    public data class Found(val satellites: Int?, val accuracy: Double) : GpsStatus
 }
