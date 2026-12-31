@@ -42,6 +42,8 @@ import app.meshmap.engine.SquadPace
 import app.meshmap.engine.Vitals
 import app.meshmap.map.MapTarget
 import app.meshmap.markers.OwnIcon
+import app.meshmap.server.ServerStatus
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun VitalsSheet(buttons: List<Vitals>, current: Vitals, onPick: (Vitals) -> Unit, onDismiss: () -> Unit) {
@@ -148,14 +150,22 @@ internal fun MarkerSheet(
 
 /** Под пальцем несколько знаков: строки такие же, как в списке «Рядом». */
 @Composable
-internal fun ChooseSheet(state: GameState, game: Game, targets: List<MapTarget>, onPick: (MapTarget) -> Unit, onDismiss: () -> Unit) {
+internal fun ChooseSheet(
+    state: GameState,
+    game: Game,
+    server: StateFlow<ServerStatus?>,
+    targets: List<MapTarget>,
+    onPick: (MapTarget) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val from = state.self?.place
+    val onServer = if (game.server != null) server.phonesOnServer() else null
     MapSheet(onDismiss) {
         Column(Modifier.padding(top = if (isLandscape()) Space.xs else 0.dp), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             targets.forEach { target ->
                 when (target) {
                     is MapTarget.Unit -> game.players.find { it.id == target.id }?.let { player ->
-                        SquadRow(player, game, player.distanceFrom(from), onClick = { onPick(target) })
+                        SquadRow(player, game, player.distanceFrom(from), onServer, onClick = { onPick(target) })
                     }
                     is MapTarget.Group -> Unit
                     is MapTarget.Marker -> game.markers.find { it.id == target.id }?.let { marker ->

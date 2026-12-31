@@ -136,14 +136,14 @@ val manyButtons = standard + listOf(
 
 private val squad = listOf(
     Player(ME, "Ворон", vitals = Vitals.Alive, place = HOME, course = 40.0, placeAt = soon, lastHeard = now),
-    Player(2, "Кедр", color = UnitColor.Pink.paint, vitals = Vitals.Alive, place = at(-160, 210), course = 90.0, placeAt = soon, lastHeard = now, link = LinkState.Good,
+    Player(2, "Кедр", color = UnitColor.Pink.paint, vitals = Vitals.Alive, place = at(-160, 210), course = 90.0, placeAt = soon, lastHeard = now, link = LinkState.Good, byBluetooth = soon,
         trailOn = true, trail = listOf(TrailPiece(Vitals.ALIVE, points = listOf(at(-300, 60), at(-240, 90), at(-200, 180), at(-160, 210))))),
     Player(3, "Лис", color = UnitColor.Azure.paint, vitals = Vitals.Wounded, vitalsSince = now - 4 * MINUTE, place = at(120, 260), course = 0.0, placeAt = soon,
-        lastHeard = now, link = LinkState.Weak),
+        lastHeard = now, link = LinkState.Weak, byBluetooth = soon),
     Player(4, "Бор", color = UnitColor.Violet.paint, vitals = Vitals.Dead, vitalsSince = now - 11 * MINUTE, place = at(-90, -150), course = 0.0, placeAt = soon,
-        lastHeard = now - MINUTE),
+        lastHeard = now - MINUTE, byBluetooth = soon),
     Player(5, "Гром", color = UnitColor.Blue.paint, vitals = Vitals.Alive, place = at(210, -60), course = 200.0, placeAt = now - 9 * MINUTE, lastHeard = now - 9 * MINUTE),
-    Player(6, "Очень длинный позывной", color = Paint.Own(0x7E9A2A), vitals = rest, vitalsSince = now - 4 * MINUTE, place = at(60, 420), course = null, placeAt = soon, lastHeard = now),
+    Player(6, "Очень длинный позывной", color = Paint.Own(0x7E9A2A), vitals = rest, vitalsSince = now - 4 * MINUTE, place = at(60, 420), course = null, placeAt = soon, lastHeard = now, byServer = soon),
     Player(7, null, vitals = Vitals.Alive, lastHeard = now - 65 * MINUTE),
 )
 

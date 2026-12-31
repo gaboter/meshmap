@@ -151,7 +151,7 @@ public fun GameScreen(
         when (val current = overlay) {
             null, Overlay.Nearby -> Unit
             Overlay.MyVitals -> VitalsSheet(state.buttons, game.self?.vitals ?: Vitals.Alive, { model.setVitals(it); close() }, close)
-            is Overlay.Choose -> ChooseSheet(state, game, current.targets, { overlay = open(listOf(it)) }, close)
+            is Overlay.Choose -> ChooseSheet(state, game, model.server, current.targets, { overlay = open(listOf(it)) }, close)
             is Overlay.Wheel -> MarkerWheel(
                 at = current.at,
                 kit = state.kit,

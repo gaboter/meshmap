@@ -346,6 +346,32 @@ fn server_joins_groups_that_cannot_hear_each_other() {
 }
 
 #[test]
+fn each_player_shows_which_way_the_news_came() {
+    // Первые двое рядом, третий далеко. Второй без сервера.
+    let mut net = Net::new(&[0.0, 50.0, 900.0], 100.0, 0);
+    let computer_index = net.add_computer();
+    net.run(5);
+    net.send(0, Event::ConnectServer { code: computer("http://10.0.0.2") });
+    net.plug_in(0, computer_index);
+    let far = net.plug_in(2, computer_index);
+    net.run(20);
+    let ways = |net: &Net, phone, player| {
+        let seen = net.seen_by(phone, player);
+        (seen.by_bluetooth.is_some(), seen.by_server.is_some())
+    };
+    assert_eq!(ways(&net, 0, 1), (true, false), "сосед рядом");
+    assert_eq!(ways(&net, 0, 2), (false, true), "далёкий только через сервер");
+    assert_eq!(ways(&net, 1, 2), (true, false), "до второго новости с сервера доходят по Bluetooth");
+
+    // Далёкий замолчал: его последняя новость больше не молодеет.
+    let last = net.seen_by(0, 2).by_server;
+    net.disconnect(far);
+    net.run(200);
+    assert_eq!(net.seen_by(0, 2).by_server, last);
+    assert!(net.seen_by(0, 1).by_bluetooth > last);
+}
+
+#[test]
 fn new_server_address_reaches_the_squad_by_itself() {
     let mut net = Net::new(&[0.0, 50.0], 100.0, 0);
     net.run(20);

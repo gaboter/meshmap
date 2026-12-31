@@ -295,6 +295,7 @@ private fun Squad(
     top: (@Composable () -> Unit)?,
 ) {
     val from = self?.place
+    val onServer = if (game.server != null) server.phonesOnServer() else null
     val others = remember(game.players, from) {
         game.others.map { it to it.distanceFrom(from) }.sortedBy { (_, distance) -> distance ?: Double.MAX_VALUE }
     }
@@ -308,7 +309,7 @@ private fun Squad(
         game.server?.let { item(key = it.card.id, span = { GridItemSpan(maxLineSpan) }) { NearbyServer(it.card.name, server, onRetryServer) } }
         game.self?.let { me -> item(key = me.id) { MyRow(me, live = self?.live == true, captain = game.captain == me.id) } }
         items(others, key = { (player, _) -> player.id }) { (player, distance) ->
-            SquadRow(player, game, distance, onClick = { onUnit(player) })
+            SquadRow(player, game, distance, onServer, onClick = { onUnit(player) })
         }
     }
 }
@@ -329,14 +330,14 @@ private fun MyRow(me: Player, live: Boolean, captain: Boolean) = NearbyRow(
 )
 
 @Composable
-internal fun SquadRow(player: Player, game: Game, distance: Double?, onClick: () -> Unit) = NearbyRow(
+internal fun SquadRow(player: Player, game: Game, distance: Double?, onServer: Set<Long>?, onClick: () -> Unit) = NearbyRow(
     onClick = onClick,
     leading = { UnitIcon(player, game.pace) },
     title = { SquadName(player, captain = game.captain == player.id) },
     distance = distance,
     trailing = {
         if (player.place == null) NoPlaceIcon()
-        Box(Modifier.size(Size.iconLarge)) { player.link?.let { Icon(Sign.of(it)) } }
+        NewsWaysIcons(player, game, onServer)
     },
 )
 

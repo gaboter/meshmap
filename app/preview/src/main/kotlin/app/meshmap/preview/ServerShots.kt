@@ -36,7 +36,7 @@ private val servedCrowd = crowd.copy(server = served.server?.copy(card = card.co
 private fun status(phase: Phase = Phase.Online, age: Long = 2_000, delay: Int? = 45) = System.currentTimeMillis().let { now ->
     ServerStatus(
         phase, now - 120_000, local = true, delay = delay, sentAt = now - age, receivedAt = now - age,
-        sentBytes = 1_258_291, receivedBytes = 3_565_158, phones = (1L..6L).toSet(),
+        sentBytes = 1_258_291, receivedBytes = 3_565_158, phones = setOf(1, 2, 6),
     )
 }
 

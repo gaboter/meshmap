@@ -24,7 +24,7 @@ pub enum Output {
     Connect(PlayerId),
     Disconnect(LinkId),
     Send { link: LinkId, packet: Vec<u8> },
-    Received { link: LinkId, records: Vec<Record> },
+    Received { by_server: bool, records: Vec<Record> },
     /// Сосед по Bluetooth прислал сообщение не о записях.
     Extra { peer: PlayerId, message: Vec<u8> },
     /// Изменился список прямых соединений.
@@ -133,7 +133,7 @@ impl Mesh {
                 let peer = session.known_peer().expect("сосед с тем же кодом уже представился");
                 out.push(Output::Extra { peer, message });
             }
-            Heard::Records(records) => out.push(Output::Received { link, records }),
+            Heard::Records(records) => out.push(Output::Received { by_server: session.is_wide(), records }),
             Heard::InStep => out.extend(self.admit(link)),
         }
         out

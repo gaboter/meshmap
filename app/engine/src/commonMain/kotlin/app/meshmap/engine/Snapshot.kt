@@ -229,6 +229,10 @@ public data class Player(
     val lastHeard: Long,
     /** Есть только у тех, с кем прямое соединение. */
     val link: LinkState? = null,
+    /** Самая свежая новость о человеке, пришедшая по Bluetooth: от него самого или через других. */
+    val byBluetooth: Long? = null,
+    /** То же через сервер. Чего телефон уже знает, сервер ему не шлёт. */
+    val byServer: Long? = null,
     /** След включён. Точек в нём может ещё не быть. */
     val trailOn: Boolean = false,
     val trail: List<TrailPiece> = emptyList(),

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD;
@@ -55,6 +55,14 @@ pub(crate) struct Game {
     unsaved: Vec<Record>,
     last_sweep: Stamp,
     farewell_until: Option<u64>,
+    routes: HashMap<PlayerId, Routes>,
+}
+
+/// Когда написана самая свежая новость о человеке, дошедшая каждым из путей.
+#[derive(Clone, Copy, Default)]
+struct Routes {
+    bluetooth: Option<Stamp>,
+    server: Option<Stamp>,
 }
 
 impl Game {
@@ -86,6 +94,7 @@ impl Game {
             unsaved: Vec::new(),
             last_sweep: Stamp::default(),
             farewell_until: None,
+            routes: HashMap::new(),
         };
         let stamp = game.stamp(now);
         for record in store.cells(stored.id)? {
@@ -531,6 +540,7 @@ impl Game {
             LinkQuality::Good => LinkState::Good,
             LinkQuality::Weak => LinkState::Weak,
         });
+        let route = self.routes.get(&player.id).copied().unwrap_or_default();
         let trail_on = if player.id == self.world.me() {
             self.watch_me
         } else {
@@ -552,6 +562,8 @@ impl Game {
             place_at: player.position.map(|(_, at)| self.unix_ms(at)),
             last_heard: self.unix_ms(player.last_heard),
             link,
+            by_bluetooth: route.bluetooth.map(|at| self.unix_ms(at)),
+            by_server: route.server.map(|at| self.unix_ms(at)),
             trail_on,
             trail,
         }
@@ -612,7 +624,8 @@ impl Game {
                 Output::Send { link, packet } => {
                     outcome.actions.push(Action::Send { link: link.0, data: STANDARD.encode(packet) });
                 }
-                Output::Received { records, .. } => {
+                Output::Received { by_server, records } => {
+                    outcome.changed |= self.note_route(&records, by_server, now);
                     let code_news = records.iter().any(|record| record.key.kind == CellKind::KeyChange);
                     outcome.changed |= self.receive(records, now);
                     if code_news {
@@ -627,6 +640,19 @@ impl Game {
                 Output::LinksChanged => outcome.changed = true,
             }
         }
+    }
+
+    /// Запоминает, каким путём дошли новости. `true`: по этому пути о ком-то давно ничего не было.
+    fn note_route(&mut self, records: &[Record], by_server: bool, now: Now) -> bool {
+        let (stamp, patience) = (self.stamp(now), self.world.pace().fresh_secs());
+        let mut opened = false;
+        for Record { key, stamp: at, .. } in records {
+            let route = self.routes.entry(key.author).or_default();
+            let newest = if by_server { &mut route.server } else { &mut route.bluetooth };
+            opened |= stamp.since(*at) < patience && newest.map_or(true, |newest| stamp.since(newest) >= patience);
+            *newest = (*newest).max(Some(*at));
+        }
+        opened
     }
 
     fn receive(&mut self, records: Vec<Record>, now: Now) -> bool {

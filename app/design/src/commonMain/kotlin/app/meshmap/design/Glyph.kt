@@ -88,6 +88,9 @@ public enum class Glyph(internal val resource: DrawableResource) {
 public enum class Sign(internal val resource: DrawableResource) {
     LinkGood(Res.drawable.ic_link_good),
     LinkWeak(Res.drawable.ic_link_weak),
+
+    /** Прямой связи нет, новости приносят другие. */
+    LinkRelay(Res.drawable.ic_link_relay),
     LinkNone(Res.drawable.ic_link_none),
     LinkOff(Res.drawable.ic_link_off),
 

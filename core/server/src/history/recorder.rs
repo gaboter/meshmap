@@ -129,6 +129,8 @@ mod tests {
             place_at: Some(at),
             last_heard: at,
             link: None,
+            by_bluetooth: None,
+            by_server: None,
             trail_on: false,
             trail: vec![],
         }

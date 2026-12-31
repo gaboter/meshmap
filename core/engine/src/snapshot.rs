@@ -263,6 +263,10 @@ pub struct PlayerSnapshot {
     pub last_heard: u64,
     /// Есть только у тех, с кем прямое соединение.
     pub link: Option<LinkState>,
+    /// Самая свежая новость о человеке, пришедшая по Bluetooth: от него самого или через других.
+    pub by_bluetooth: Option<u64>,
+    /// То же через сервер.
+    pub by_server: Option<u64>,
     /// Игрок попросил показать след. Точек в нём может ещё не быть.
     pub trail_on: bool,
     /// Куски следа. Пусто, если след не включён.
