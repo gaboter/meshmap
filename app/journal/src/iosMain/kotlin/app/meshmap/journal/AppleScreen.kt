@@ -9,7 +9,7 @@ import platform.UIKit.UIApplicationWillEnterForegroundNotification
 /**
  * Когда приложение видно и когда телефон заблокирован: по этому потом судим о связи с погашенным экраном.
  *
- * О самом экране iPhone не говорит. О блокировке сообщает секунд через десять после неё и только на телефоне с паролем.
+ * О самом экране iPhone не говорит. О блокировке сообщает только на телефоне с паролем.
  */
 public fun Journal.recordScreen() {
     fun on(notification: String?, event: String, text: String) {
