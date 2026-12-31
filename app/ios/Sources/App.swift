@@ -1,20 +1,28 @@
 import Meshmap
-import SwiftUI
+import UIKit
 
 @main
-struct MeshmapApp: App {
-    var body: some Scene {
-        WindowGroup {
-            Screens().ignoresSafeArea()
-        }
-    }
-}
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    private var meshmap: IosApp?
 
-private struct Screens: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController {
-        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return IosAppKt.probeViewController(core: RustCore(), database: folder.appendingPathComponent("probe.db").path)
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        let meshmap = IosApp(core: RustCore(), seal: CryptoKitSeal(), boards: MapLibreBoards())
+        self.meshmap = meshmap
+
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.backgroundColor = UIColor(named: "LaunchBackground")
+        window.rootViewController = meshmap.screen()
+        window.makeKeyAndVisible()
+        self.window = window
+        return true
     }
 
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        meshmap?.open(link: url.absoluteString)
+        return true
+    }
 }

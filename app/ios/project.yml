@@ -53,7 +53,8 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIStatusBarHidden: true
-        UIViewControllerBasedStatusBarAppearance: true
+        # У окон с диалогами свой контроллер, и строку состояния он бы вернул.
+        UIViewControllerBasedStatusBarAppearance: false
         # Compose требует этого, чтобы рисовать 120 кадров в секунду.
         CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
