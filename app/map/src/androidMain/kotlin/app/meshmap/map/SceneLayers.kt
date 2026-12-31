@@ -7,9 +7,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import app.meshmap.design.Palette
-import app.meshmap.engine.Marker
 import app.meshmap.engine.Place
-import app.meshmap.engine.Vitals
 import app.meshmap.geo.Drawing
 import app.meshmap.geo.Viewport
 import kotlin.math.pow
@@ -247,17 +245,6 @@ internal class SceneLayers(private val map: MapLibreMap, private val style: Styl
         Feature.fromGeometry(place.toPoint()).apply { addStringProperty(IMAGE, named(image)) }
 
     private fun Viewport.dpOf(place: Place) = toScreen(place).let { Offset((it.x / density).toFloat(), (it.y / density).toFloat()) }
-
-    private val MapUnit.key
-        get() = "unit/$isMe/$paint/${vitals.paint.takeIf { isMe && !vitals.isAlive }}/$old/${heading != null}"
-    private val Vitals.key get() = "vitals/$sign/$paint"
-    private val MapLabel.key get() = "label/${color.toArgb()}/$text"
-    private val MapGroup.key get() = "group/${members.size}/${worst.key}"
-    private val MarkerIcon.key
-        get() = when (this) {
-            is MarkerIcon.Common -> sign.name
-            is MarkerIcon.Own -> if (picture == null) "own/none" else "own/$name"
-        }
 
     private companion object {
         const val TRAILS = "trails"
