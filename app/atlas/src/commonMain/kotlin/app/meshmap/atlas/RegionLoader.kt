@@ -132,11 +132,11 @@ internal class RegionLoader(
                     }
                 }
             }
+            if (isWanted()) store.finishRegion(region.id, bytes.load(), now())
         } catch (_: NoRoomForTiles) {
             states.update { it + (region.id to RegionState.NoSpace) }
             return
         }
-        if (isWanted()) store.finishRegion(region.id, bytes.load(), now())
         reload()
     }
 

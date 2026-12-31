@@ -141,6 +141,7 @@ final class WalkTests: XCTestCase {
         answerPhone()
         Thread.sleep(forTimeInterval: 2)
         shot("Сканер")
+        readCodeFromGallery()
         tap("Отмена")
 
         // Испорченная ссылка: приложение должно открыться и объяснить, что не так.
@@ -155,6 +156,23 @@ final class WalkTests: XCTestCase {
         app.activate()
         Thread.sleep(forTimeInterval: 4)
         shot("Вернулись")
+    }
+
+    /// В галерее симулятора свои снимки и наш код из check/code.png. Какой из них наш, заранее не известно.
+    private func readCodeFromGallery() {
+        for number in 0 ..< 8 {
+            tap("Галерея")
+            Thread.sleep(forTimeInterval: 4)
+            if number == 0 { shot("Галерея") }
+            let photos = app.images.matching(identifier: "PXGGridLayout-Info")
+            guard number < photos.count else { break }
+            photos.element(boundBy: number).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            Thread.sleep(forTimeInterval: 4)
+            if find("Это не код meshmap").exists { return shot("Код из галереи прочитан") }
+        }
+        shot("Код из галереи не прочитан")
+        close()
+        XCTFail("Код со снимка не прочитался")
     }
 
     /// Закрывает системное окно: кнопкой, а если её нет, то движением вниз.

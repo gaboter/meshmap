@@ -1,4 +1,6 @@
 // Модуль с общим кодом. Всё, что лежит в commonMain, потом заработает и на iPhone.
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest
+
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
@@ -22,3 +24,6 @@ kotlin {
         implementation(libs.library("coroutines-core"))
     }
 }
+
+// Если тест в симуляторе уронит весь процесс, причину видно только в его выводе.
+tasks.withType<KotlinNativeTest>().configureEach { testLogging.showStandardStreams = true }

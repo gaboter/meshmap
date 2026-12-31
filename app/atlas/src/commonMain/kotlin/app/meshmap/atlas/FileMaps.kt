@@ -189,7 +189,13 @@ public class FileMaps(
         val before = cards.value
         val after = cards.updateAndGet { all -> all[id]?.let { all + (id to edit(it)) } ?: all }
         if (before == after) return
-        scope.launch(disk) { writing.withLock { cards.value[id]?.let { save(id, it) } } }
+        scope.launch(disk) {
+            try {
+                writing.withLock { cards.value[id]?.let { save(id, it) } }
+            } catch (_: IOException) {
+                // Нет места. До перезапуска карта всё равно лежит так, как её положили, а прежняя запись цела.
+            }
+        }
     }
 
     /** Копия с настоящим именем: получатель увидит его, а не `source`. */

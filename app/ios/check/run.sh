@@ -11,6 +11,7 @@ xcrun simctl bootstatus "$phone" -b
 xcrun simctl spawn "$phone" defaults write -g AppleLanguages -array ru
 xcrun simctl install "$phone" build/xcode/Build/Products/Debug-iphonesimulator/meshmap.app
 xcrun simctl privacy "$phone" grant location app.meshmap
+xcrun simctl addmedia "$phone" check/code.png
 # Игрок идёт, а не стоит: iPhone присылает новое место, только когда оно меняется.
 xcrun simctl location "$phone" start --speed=2 --interval=1 55.7500,37.6200 55.7520,37.6230 55.7500,37.6260 55.7520,37.6290 55.7500,37.6320
 

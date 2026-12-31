@@ -12,11 +12,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.toByteString
 import okio.Path.Companion.toPath
 
@@ -138,6 +142,19 @@ class MapFilesTest {
         val after = maps.maps.first { it.single().opacity == 0.5f }.single()
         assertNull(after.move)
         assertEquals(map.drawing, after.drawing)
+    }
+
+    @Test
+    fun `map that cannot be saved still moves on the screen`() = runBlocking {
+        val failures = MutableStateFlow(emptyList<Throwable>())
+        val noticing = CoroutineScope(Dispatchers.Default + CoroutineExceptionHandler { _, error -> failures.update { it + error } })
+        val maps = FileMaps(folder, { null }, noticing, disk)
+        val added = assertNotNull(maps.add(pinFile))
+        folder.remove()
+        maps.move(added.id, move)
+        withContext(disk) {}
+        assertEquals(move, maps.maps.first { it.single().move != null }.single().move)
+        assertEquals(emptyList(), failures.value)
     }
 
     @Test

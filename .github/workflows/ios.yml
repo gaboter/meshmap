@@ -68,7 +68,8 @@ jobs:
           name: check
           path: app/ios/build/check
 
-  # Общие тесты и то, чего на Windows не проверить: сеть, картинки, QR, чтение файлов карт.
+  # Общие тесты и то, чего на Windows не проверить: сеть, картинки, чтение файлов карт.
+  # QR здесь не проверить: рисует и читает его система, а она отвечает только приложению. Это делает обход экранов.
   tests:
     runs-on: macos-26
     timeout-minutes: 60
@@ -83,7 +84,7 @@ jobs:
         working-directory: app
         run: |
           tasks=""
-          for module in atlas bluetooth design files geo journal location map markers net qr server update; do
+          for module in atlas bluetooth design files geo journal location map markers net server update; do
             tasks="$tasks :$module:iosSimulatorArm64Test"
           done
           ./gradlew $tasks --continue --console=plain
