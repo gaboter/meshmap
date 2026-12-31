@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 
 class GitHubUpdatesTest {
     private val apk = ByteArray(300_000) { it.toByte() }
@@ -50,7 +51,7 @@ class GitHubUpdatesTest {
         val local = "http://127.0.0.1:${server.address.port}".toHttpUrl().newBuilder().encodedPath(chain.request().url.encodedPath).build()
         chain.proceed(chain.request().newBuilder().url(local).build())
     }.build()
-    private val updates = GitHubUpdates(client, "0.2.0", folder, Journal.Silent) { accepted }
+    private val updates = GitHubUpdates(updatesHttp(client), "0.2.0", folder.toOkioPath(), Journal.Silent) { accepted }
 
     @AfterTest
     fun stop() {

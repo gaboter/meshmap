@@ -20,6 +20,7 @@ import java.net.InetAddress
 import java.net.Socket
 import java.net.SocketException
 import java.util.Base64
+import java.util.zip.GZIPInputStream
 import javax.net.SocketFactory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -27,6 +28,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import okio.Path.Companion.toOkioPath
 
 class WebSocketServerLinkTest {
     private val squad = key(1)
@@ -34,7 +36,8 @@ class WebSocketServerLinkTest {
     private val scope = CoroutineScope(SupervisorJob() + CoroutineExceptionHandler { _, error -> crash = error })
     private val wifi = CountingSockets()
     private val pastVpn = PastVpn()
-    private val link = WebSocketServerLink(OkHttpClient(), PhoneInfo("Phone", "Android", "1"), Journal.Silent, scope, pastVpn)
+    private val http = ServerHttp(OkHttpClient(), pastVpn)
+    private val link = WebSocketServerLink(http.usual, PhoneInfo("Phone", "Android", "1"), Journal.Silent, scope, http.bypass)
     private val servers = mutableListOf<TinyServer>()
 
     private fun key(byte: Int) = Base64.getEncoder().encodeToString(ByteArray(32) { byte.toByte() })
@@ -183,14 +186,14 @@ class WebSocketServerLinkTest {
         val into = File.createTempFile("meshmap", ".part").apply { deleteOnExit() }
         val file = ServerFile(fingerprint, "поле.kmz", server.file.size.toLong())
 
-        assertFailsWith<IOException> { link.download(file, into) {} }
+        assertFailsWith<IOException> { link.download(file, into.toOkioPath()) {} }
         assertEquals(Seal.PART.toLong(), into.length())
-        assertEquals(2_000, assertFailsWith<ServerBusy> { link.download(file, into) {} }.waitMs)
+        assertEquals(2_000, assertFailsWith<ServerBusy> { link.download(file, into.toOkioPath()) {} }.waitMs)
 
         // Телефон выключили посреди записи части.
         into.appendBytes(ByteArray(10))
         val progress = mutableListOf<Long>()
-        link.download(file, into, progress::add)
+        link.download(file, into.toOkioPath(), progress::add)
         assertContentEquals(server.file, into.readBytes())
         assertEquals(Seal.PART.toLong() to file.bytes, progress.first() to progress.last())
         assertEquals(progress.sorted(), progress)
@@ -199,8 +202,35 @@ class WebSocketServerLinkTest {
         assertEquals(listOf(0, 1, 1).map { "/files/$fingerprint?from=$it" }, server.asked.toList())
 
         // Готовый файл второй раз не качаем.
-        link.download(file, into) {}
+        link.download(file, into.toOkioPath()) {}
         assertEquals(3, server.asked.size)
+    }
+
+    @Test
+    fun journalComesPackedAndSealed() = test {
+        val server = server()
+        link.follow(target(server.address))
+        online()
+        val lines = "строка\n".repeat(1_000).encodeToByteArray()
+        link.sendJournal(lines)
+        val (path, body) = server.posts.remove()
+        assertEquals("/logs?player=5", path)
+        val packed = requireNotNull(Seal(squad).open(body))
+        assertContentEquals(lines, GZIPInputStream(packed.inputStream()).readBytes())
+    }
+
+    @Test
+    fun squadIsHandedToTheComputer() = test {
+        val server = server()
+        val gone = server().also(TinyServer::close)
+        val card = ServerCard("id", "Штаб", listOf("не адрес", gone.address, server.address), key(9))
+        assertEquals(HandOver.Done, link.handOver(card, "код"))
+        val (path, body) = server.posts.remove()
+        assertEquals("/join" to "код", path to Seal(key(9)).open(body)?.decodeToString())
+        server.postAnswer = 409
+        assertEquals(HandOver.Busy, link.handOver(card, "код"))
+        server.postAnswer = 403
+        assertEquals(HandOver.NoAnswer, link.handOver(card, "код"))
     }
 
     @Test

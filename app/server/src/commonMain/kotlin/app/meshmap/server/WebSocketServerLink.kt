@@ -5,11 +5,19 @@ import app.meshmap.journal.Journal
 import app.meshmap.journal.Part
 import app.meshmap.journal.info
 import app.meshmap.journal.warn
+import app.meshmap.net.Http
+import app.meshmap.net.HttpAnswer
+import app.meshmap.net.HttpRequest
+import app.meshmap.net.Socket
+import app.meshmap.net.SocketListener
 import app.meshmap.server.ServerStatus.Phase
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -27,35 +35,26 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import okio.ByteString
-import okio.ByteString.Companion.toByteString
-import java.io.ByteArrayOutputStream
+import okio.Buffer
+import okio.FileSystem
+import okio.GzipSink
+import okio.IOException
 import okio.Path
-import java.io.IOException
-import java.io.RandomAccessFile
-import java.util.Base64
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.GZIPOutputStream
+import okio.SYSTEM
+import okio.buffer
+import okio.use
 
 /** Что рассказать серверу о телефоне: по этому потом разбирают журналы. */
 public data class PhoneInfo(val device: String, val system: String, val app: String)
 
+/** [bypass]: ещё одна дорога, мимо VPN. */
 public class WebSocketServerLink(
-    client: OkHttpClient,
+    private val http: Http,
     private val phone: PhoneInfo,
     private val journal: Journal,
     scope: CoroutineScope,
-    private val pastVpn: PastVpn = PastVpn(),
-    private val now: () -> Long = System::currentTimeMillis,
+    private val bypass: Bypass? = null,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ServerLink, MapServer {
 
     private sealed interface Frame {
@@ -66,28 +65,26 @@ public class WebSocketServerLink(
     }
 
     /** Адрес сервера и дорога к нему: через VPN или мимо. */
-    private class Way(val address: String, val client: OkHttpClient)
+    private class Way(val address: String, val http: Http)
 
     /** Одно соединение WebSocket. Всё, что с ним происходит, приходит в [frames] по порядку. */
-    private class Connection(val way: Way, val frames: Channel<Frame>, val socket: WebSocket) {
+    private class Connection(val link: Int, val way: Way, val frames: Channel<Frame>, val socket: Socket) {
         /** Ключ последнего письма, которое открылось. `null`: ещё не известно, наш ли это сервер. */
         @Volatile var openedWith: String? = null
     }
 
-    private val client = client.newBuilder()
-        .connectTimeout(CONNECT_SECONDS, TimeUnit.SECONDS)
-        .readTimeout(READ_SECONDS, TimeUnit.SECONDS)
-        .build()
-    private val directClient = this.client.newBuilder().socketFactory(pastVpn).dns(pastVpn).build()
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; classDiscriminator = "type" }
 
     private val target = MutableStateFlow<ServerTarget?>(null)
     private val restarts = MutableStateFlow(0)
-    private val connections = ConcurrentHashMap<Int, Connection>()
+
+    /** Больше одного соединения сразу не бывает. */
+    @Volatile private var current: Connection? = null
 
     /** Как сервер сейчас на связи. По остальным адресам может ответить чужой. */
     @Volatile private var live: Way? = null
-    private val lastLink = AtomicInteger(ServerLink.FIRST_LINK)
+    private var nextLink = ServerLink.FIRST_LINK
+    private val start = TimeSource.Monotonic.markNow()
     private val hurries = Channel<Unit>(Channel.CONFLATED)
     private val outgoing = Channel<ServerEvent>(Channel.UNLIMITED)
 
@@ -115,15 +112,17 @@ public class WebSocketServerLink(
         this.target.value = target
     }
 
-    override fun restart() = restarts.update { it + 1 }
+    override fun restart(): Unit = restarts.update { it + 1 }
 
     override fun send(link: Int, packet: ByteArray) {
-        if (connections[link]?.socket?.send(packet.toByteString()) == true) sent(packet.size)
+        if (connection(link)?.socket?.send(packet) == true) sent(packet.size)
     }
 
     override fun disconnect(link: Int) {
-        connections[link]?.frames?.trySend(Frame.Closed("ядро отключилось"))
+        connection(link)?.frames?.trySend(Frame.Closed("ядро отключилось"))
     }
+
+    private fun connection(link: Int) = current?.takeIf { it.link == link }
 
     override fun hurry() {
         hurries.trySend(Unit)
@@ -133,9 +132,7 @@ public class WebSocketServerLink(
         val body = Seal(card.key).close(code.encodeToByteArray())
         for (way in ways(usable(card.addresses))) {
             val answer = try {
-                val request = Request.Builder().url("${way.address}/join").post(body.toRequestBody()).build()
-                val call = way.client.newCall(request).apply { timeout().timeout(HAND_OVER_SECONDS, TimeUnit.SECONDS) }
-                call.execute().use { it.code }
+                way.http.send(HttpRequest("${way.address}/join", body = body, timeoutMs = HAND_OVER_MS)) { it.code }
             } catch (_: IOException) {
                 continue
             }
@@ -149,23 +146,22 @@ public class WebSocketServerLink(
     }
 
     override suspend fun download(file: ServerFile, into: Path, onProgress: (bytes: Long) -> Unit): Unit = withContext(Dispatchers.IO) {
-        val into = into.toFile()
-        if (into.length() == file.bytes) return@withContext
-        RandomAccessFile(into, "rw").use { out ->
+        if (FileSystem.SYSTEM.metadataOrNull(into)?.size == file.bytes) return@withContext
+        FileSystem.SYSTEM.openReadWrite(into).use { out ->
             // Часть, которую не успели дописать, качаем заново.
-            val first = if (out.length() < file.bytes) (out.length() / Seal.PART).toInt() else 0
-            out.setLength(first.toLong() * Seal.PART)
-            out.seek(out.length())
-            onProgress(out.length())
+            val first = if (out.size() < file.bytes) (out.size() / Seal.PART).toInt() else 0
+            val had = first.toLong() * Seal.PART
+            out.resize(had)
+            onProgress(had)
             val seal = seal()
-            request("files/${file.id}?from=$first", { get() }) { answer ->
-                val body = answer.body ?: throw IOException("Пустой ответ")
-                val had = out.length()
+            request("files/${file.id}?from=$first") { answer ->
                 // Запечатанное чуть длиннее самого файла.
-                val counted = CountingStream(body.byteStream()) { onProgress((had + it).coerceAtMost(file.bytes)) }
-                seal.openFile(counted, first) { part ->
-                    if (out.length() + part.size > file.bytes) throw IOException("Файл больше обещанного")
-                    out.write(part)
+                val counted = CountingSource(answer.body) { onProgress((had + it).coerceAtMost(file.bytes)) }
+                var written = had
+                seal.openFile(counted.buffer(), first) { part ->
+                    if (written + part.size > file.bytes) throw IOException("Файл больше обещанного")
+                    out.write(written, part, 0, part.size)
+                    written += part.size
                 }
             }
         }
@@ -173,8 +169,8 @@ public class WebSocketServerLink(
 
     /** Отправляет строки журнала. */
     public suspend fun sendJournal(lines: ByteArray): Unit = withContext(Dispatchers.IO) {
-        val packed = ByteArrayOutputStream().also { bytes -> GZIPOutputStream(bytes).use { it.write(lines) } }
-        request("logs?player=${target.value?.player}", { post(seal().close(packed.toByteArray()).toRequestBody()) }) {}
+        val packed = Buffer().also { bytes -> GzipSink(bytes).buffer().use { it.write(lines) } }
+        request("logs?player=${target.value?.player}", seal().close(packed.readByteArray())) {}
     }
 
     // --- Соединение
@@ -184,7 +180,7 @@ public class WebSocketServerLink(
         var pause = FIRST_PAUSE_MS
         var reported = false
         while (true) {
-            val started = System.nanoTime()
+            val started = TimeSource.Monotonic.markNow()
             // По адресу Wi-Fi в чужой сети может ответить кто угодно, тогда пробуем следующий.
             change { it.copy(trying = true) }
             val worked = ways(addresses).any { talk(it) }
@@ -192,7 +188,7 @@ public class WebSocketServerLink(
             if (!worked && !reported) journal.warn(Part.Server, "unreachable", "До сервера не достучаться", "addresses" to addresses.size)
             reported = !worked
             // Сервер, который сразу отключает, иначе получал бы нас каждую секунду.
-            if (worked && System.nanoTime() - started > STEADY_MS * NANOS_IN_MS) pause = FIRST_PAUSE_MS
+            if (worked && started.elapsedNow() > STEADY_MS.milliseconds) pause = FIRST_PAUSE_MS
             withTimeoutOrNull(pause) { hurries.receive() }?.let { pause = FIRST_PAUSE_MS }
             pause = (pause * 2).coerceAtMost(LONGEST_PAUSE_MS)
         }
@@ -200,16 +196,16 @@ public class WebSocketServerLink(
 
     /** Держит одно соединение до обрыва. `true`, если это действительно был наш сервер. */
     private suspend fun talk(way: Way): Boolean {
-        val link = lastLink.getAndIncrement()
+        val link = nextLink++
         val frames = Channel<Frame>(Channel.UNLIMITED)
-        val socket = way.client.newWebSocket(Request.Builder().url("${way.address}/mesh").build(), Listener(frames))
-        val connection = Connection(way, frames, socket)
+        val socket = way.http.openSocket("${way.address}/mesh", Listener(frames))
+        val connection = Connection(link, way, frames, socket)
         // Прощание из очереди успевает уйти, только если закрывать соединение по-хорошему.
         var alive = false
         try {
             if (withTimeoutOrNull(if (way.address.isLocal) OPEN_NEAR_MS else OPEN_MS) { frames.receive() } !is Frame.Opened) return false
             alive = true
-            connections[link] = connection
+            current = connection
             outgoing.send(ServerEvent.LinkUp(link))
             val reason = listen(link, connection)
             alive = reason != SILENT
@@ -217,8 +213,11 @@ public class WebSocketServerLink(
             return connection.openedWith != null
         } finally {
             live = null
-            if (!alive || !socket.close(NORMAL_CLOSE, null)) socket.cancel()
-            if (connections.remove(link) != null) outgoing.trySend(ServerEvent.LinkDown(link))
+            if (!alive || !socket.close()) socket.cancel()
+            if (current != null) {
+                current = null
+                outgoing.trySend(ServerEvent.LinkDown(link))
+            }
         }
     }
 
@@ -258,20 +257,22 @@ public class WebSocketServerLink(
             while (target != null && connection.openedWith != target.filesKey) {
                 val hello = Letter.Hello(target.player, phone.device, phone.system, phone.app)
                 val sealed = Seal(target.filesKey).close(json.encodeToString(Letter.serializer(), hello).encodeToByteArray())
-                connection.socket.write(Note(sealed = Base64.getEncoder().encodeToString(sealed)))
+                connection.socket.write(Note(sealed = BASE64.encode(sealed)))
                 delay(GREET_MS)
             }
         }
     }
 
-    private suspend fun ping(socket: WebSocket) {
+    private suspend fun ping(socket: Socket) {
         while (true) {
-            socket.write(Note(ping = System.nanoTime() / NANOS_IN_MS))
+            socket.write(Note(ping = clock()))
             delay(PING_MS)
         }
     }
 
-    private fun WebSocket.write(note: Note) {
+    private fun clock() = start.elapsedNow().inWholeMilliseconds
+
+    private fun Socket.write(note: Note) {
         val text = json.encodeToString(Note.serializer(), note)
         if (send(text)) sent(text.length)
     }
@@ -280,7 +281,7 @@ public class WebSocketServerLink(
         try {
             val note = json.decodeFromString(Note.serializer(), text)
             note.pong?.let { asked ->
-                val delay = (System.nanoTime() / NANOS_IN_MS - asked).toInt()
+                val delay = (clock() - asked).toInt()
                 change { it.copy(delay = delay) }
             }
             note.sealed?.let { open(it, connection) }
@@ -294,7 +295,7 @@ public class WebSocketServerLink(
     /** Закрыть письмо ключом отряда может только наш сервер: если открылось, значит, это он. */
     private fun open(sealed: String, connection: Connection) {
         val key = target.value?.filesKey ?: return
-        val plain = Seal(key).open(Base64.getDecoder().decode(sealed)) ?: return
+        val plain = Seal(key).open(BASE64.decode(sealed)) ?: return
         if (connection.openedWith == null) online(connection.way)
         connection.openedWith = key
         when (val letter = json.decodeFromString(Letter.serializer(), plain.decodeToString())) {
@@ -309,42 +310,32 @@ public class WebSocketServerLink(
 
     private fun seal() = Seal(target.value?.filesKey ?: throw IOException("Сервера нет"))
 
-    private suspend fun request(path: String, method: Request.Builder.() -> Request.Builder, read: (Response) -> Unit): Unit = coroutineScope {
+    /** [body] есть: это POST. */
+    private suspend fun request(path: String, body: ByteArray? = null, read: (HttpAnswer) -> Unit) {
         val way = live ?: throw IOException("Сервер не на связи")
-        val call = way.client.newCall(Request.Builder().url("${way.address}/$path").method().build())
-        // Чтение из сети само об отмене не узнает.
-        val guard = launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                awaitCancellation()
-            } finally {
-                call.cancel()
-            }
-        }
-        call.execute().use { answer ->
+        way.http.send(HttpRequest("${way.address}/$path", body = body)) { answer ->
             when {
-                answer.isSuccessful -> read(answer)
+                answer.isGood -> read(answer)
                 answer.code == HTTP_TOO_MANY || answer.code == HTTP_UNAVAILABLE -> throw ServerBusy(answer.waitMs)
                 else -> throw IOException("Сервер ответил ${answer.code}")
             }
         }
-        guard.cancel()
     }
 
-    private val Response.waitMs: Long
+    private val HttpAnswer.waitMs: Long
         get() = (header("Retry-After")?.toLongOrNull() ?: BUSY_SECONDS).coerceIn(1, LONGEST_BUSY_SECONDS) * 1_000
 
     /** С включённым VPN к каждому адресу пробуем обе дороги: домой сначала мимо него, в интернет сначала через него. */
     private fun ways(addresses: List<String>) = addresses.flatMap { address ->
-        val clients = when {
-            !pastVpn.vpnIsOn -> listOf(client)
-            address.isLocal -> listOf(directClient, client)
-            else -> listOf(client, directClient)
+        val roads = when {
+            bypass?.isNeeded != true -> listOf(http)
+            address.isLocal -> listOf(bypass.http, http)
+            else -> listOf(http, bypass.http)
         }
-        clients.map { Way(address, it) }
+        roads.map { Way(address, it) }
     }
 
-    /** Адрес приходит из чужого кода и может быть каким угодно. */
-    private fun usable(addresses: List<String>) = inOrder(addresses).filter { it.toHttpUrlOrNull() != null }
+    private fun usable(addresses: List<String>) = inOrder(addresses).filter(::isUsable)
 
     // --- Состояние
 
@@ -353,7 +344,7 @@ public class WebSocketServerLink(
     private fun online(way: Way) {
         val local = way.address.isLocal
         live = way
-        journal.info(Part.Server, "online", "Связь с сервером есть", "way" to if (local) "Wi-Fi" else "интернет", "past_vpn" to (way.client == directClient))
+        journal.info(Part.Server, "online", "Связь с сервером есть", "way" to if (local) "Wi-Fi" else "интернет", "past_vpn" to (way.http == bypass?.http))
         change { it.copy(phase = Phase.Online, trying = false, since = now(), local = local) }
     }
 
@@ -366,13 +357,11 @@ public class WebSocketServerLink(
 
     private fun received(bytes: Int) = change { it.copy(receivedAt = now(), receivedBytes = it.receivedBytes + bytes) }
 
-    private class Listener(private val frames: Channel<Frame>) : WebSocketListener() {
-        override fun onOpen(webSocket: WebSocket, response: Response) = put(Frame.Opened)
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = put(Frame.Binary(bytes.toByteArray()))
-        override fun onMessage(webSocket: WebSocket, text: String) = put(Frame.Text(text))
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = put(Frame.Closed("закрыто, код $code"))
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-            put(Frame.Closed(response?.let { "ответ ${it.code}" } ?: t::class.simpleName.orEmpty()))
+    private class Listener(private val frames: Channel<Frame>) : SocketListener {
+        override fun onOpen() = put(Frame.Opened)
+        override fun onText(text: String) = put(Frame.Text(text))
+        override fun onBytes(bytes: ByteArray) = put(Frame.Binary(bytes))
+        override fun onClosed(reason: String) = put(Frame.Closed(reason))
 
         private fun put(frame: Frame) {
             frames.trySend(frame)
@@ -380,8 +369,6 @@ public class WebSocketServerLink(
     }
 
     private companion object {
-        const val CONNECT_SECONDS = 5L
-        const val READ_SECONDS = 30L
         const val OPEN_MS = 10_000L
 
         /** Компьютер в своей сети отвечает сразу, а вне дома ждать его незачем. */
@@ -389,13 +376,11 @@ public class WebSocketServerLink(
         const val KNOW_MS = 15_000L
         const val GREET_MS = 5_000L
         const val STEADY_MS = 30_000L
-        const val HAND_OVER_SECONDS = 10L
+        const val HAND_OVER_MS = 10_000L
         const val PING_MS = 15_000L
         const val SILENCE_MS = 40_000L
         const val FIRST_PAUSE_MS = 1_000L
         const val LONGEST_PAUSE_MS = 30_000L
-        const val NANOS_IN_MS = 1_000_000L
-        const val NORMAL_CLOSE = 1000
         const val SILENT = "сервер замолчал"
         const val HTTP_DONE = 204
         const val HTTP_CONFLICT = 409

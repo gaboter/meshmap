@@ -12,7 +12,7 @@ kotlin {
             target.configure { kotlin.srcDir("src/java/kotlin") }
             target.dependencies { api(libs.okhttp) }
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
     }

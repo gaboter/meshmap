@@ -20,30 +20,37 @@ class GitHubReleaseTest {
 
     @Test
     fun `Новая версия читается вместе с размером и суммой`() {
-        val found = readRelease(release("v0.3.0", digest = "\"sha256:${"AB".repeat(32)}\""), installed = "0.2.0")
+        val found = readRelease(release("v0.3.0", digest = "\"sha256:${"AB".repeat(32)}\""), installed = "0.2.0", kind = "apk")
         assertEquals(Checked.Found(Release("0.3.0", "https://example.test/meshmap-0.3.0.apk", 10, "ab".repeat(32))), found)
     }
 
     @Test
     fun `Без суммы или с незнакомой суммой версия всё равно находится`() {
         for (digest in listOf("null", "\"sha512:00\"")) {
-            val found = readRelease(release("v0.3.0", digest = digest), installed = "0.2.0") as Checked.Found
+            val found = readRelease(release("v0.3.0", digest = digest), installed = "0.2.0", kind = "apk") as Checked.Found
             assertNull(found.release.sha256)
         }
     }
 
     @Test
-    fun `Та же, старая и выпущенная не для Android версия не предлагаются`() {
-        assertEquals(Checked.Latest, readRelease(release("v0.2.0"), installed = "0.2.0"))
-        assertEquals(Checked.Latest, readRelease(release("v0.1.9"), installed = "0.2.0"))
-        assertEquals(Checked.Latest, readRelease(release("v0.3.0", file = "meshmap-server.exe"), installed = "0.2.0"))
-        assertEquals(Checked.Latest, readRelease("""{"tag_name":"v0.3.0"}""", installed = "0.2.0"))
+    fun `Старая и выпущенная не для Android версия не предлагаются`() {
+        assertEquals(Checked.Latest, readRelease(release("v0.2.0"), installed = "0.2.0", kind = "apk"))
+        assertEquals(Checked.Latest, readRelease(release("v0.1.9"), installed = "0.2.0", kind = "apk"))
+        assertEquals(Checked.Latest, readRelease(release("v0.3.0", file = "meshmap-server.exe"), installed = "0.2.0", kind = "apk"))
+        assertEquals(Checked.Latest, readRelease("""{"tag_name":"v0.3.0"}""", installed = "0.2.0", kind = "apk"))
+    }
+
+    @Test
+    fun `На iPhone предлагается только выпуск с файлом для него`() {
+        assertEquals(Checked.Latest, readRelease(release("v0.3.0"), installed = "0.2.0", kind = "ipa"))
+        val found = readRelease(release("v0.3.0", file = "meshmap-0.3.0.ipa"), installed = "0.2.0", kind = "ipa")
+        assertEquals("0.3.0", (found as Checked.Found).release.version)
     }
 
     @Test
     fun `Непонятный ответ и адрес без шифрования не принимаются`() {
         val wrong = listOf("<html>", "{}", release("latest"), release("v0.3.0-beta"), release("v0.3.0", url = "http://example.test/a.apk"))
-        for (text in wrong) assertFailsWith<IllegalArgumentException>(text) { readRelease(text, installed = "0.2.0") }
+        for (text in wrong) assertFailsWith<IllegalArgumentException>(text) { readRelease(text, installed = "0.2.0", kind = "apk") }
     }
 }
 
