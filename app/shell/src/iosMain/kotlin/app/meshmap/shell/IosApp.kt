@@ -13,6 +13,7 @@ import app.meshmap.engine.CoreCalls
 import app.meshmap.feature.game.LocalDeviceControls
 import app.meshmap.journal.FileJournal
 import app.meshmap.journal.recordCrashes
+import app.meshmap.journal.recordScreen
 import app.meshmap.journal.recordStart
 import app.meshmap.map.MapBoards
 import app.meshmap.map.mapBoards
@@ -47,6 +48,7 @@ public class IosApp(core: CoreCalls, seal: SealCalls, boards: MapBoards) {
         koin.get<FileJournal>().apply {
             recordCrashes()
             recordStart(koin.get())
+            recordScreen()
         }
         koin.get<CoroutineScope>().launch { shareMyColor(koin.get(), koin.get()) }
         watchNetwork(koin.get())
