@@ -122,7 +122,7 @@ final class WalkTests: XCTestCase {
         tap("Добавить карту")
         shot("Какую карту добавить")
         tap("Файл карты")
-        Thread.sleep(forTimeInterval: 4)
+        Thread.sleep(forTimeInterval: 15)
         shot("Выбор файла")
         close()
         tap("Назад")
@@ -162,10 +162,12 @@ final class WalkTests: XCTestCase {
     private func readCodeFromGallery() {
         for number in 0 ..< 8 {
             tap("Галерея")
-            Thread.sleep(forTimeInterval: 4)
-            if number == 0 { shot("Галерея") }
+            // В первый раз галерея симулятора открывается долго.
             let photos = app.images.matching(identifier: "PXGGridLayout-Info")
-            guard number < photos.count else { break }
+            let opened = photos.firstMatch.waitForExistence(timeout: 60)
+            if number == 0 { shot("Галерея") }
+            // Если система назовёт снимки иначе, в журнале будет видно, как.
+            guard opened, number < photos.count else { print(app.debugDescription); break }
             photos.element(boundBy: number).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             Thread.sleep(forTimeInterval: 4)
             if find("Это не код meshmap").exists { return shot("Код из галереи прочитан") }
@@ -178,8 +180,10 @@ final class WalkTests: XCTestCase {
     /// Закрывает системное окно: кнопкой, а если её нет, то движением вниз.
     private func close() {
         let names = ["Close", "Cancel", "Закрыть", "Отменить", "Отмена"]
-        let button = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
-        if button.waitForExistence(timeout: 3) { button.tap() } else { app.swipeDown(velocity: .fast) }
+        let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", names))
+        _ = buttons.firstMatch.waitForExistence(timeout: 3)
+        // Под системным окном бывает и наша «Отмена», до неё не дотянуться.
+        if let button = buttons.allElementsBoundByIndex.first(where: \.isHittable) { button.tap() } else { app.swipeDown(velocity: .fast) }
         Thread.sleep(forTimeInterval: 2)
     }
 
