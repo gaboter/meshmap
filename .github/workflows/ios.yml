@@ -1,0 +1,69 @@
+name: meshmap для iPhone
+
+on:
+  push:
+    branches: [ios-app]
+    paths: [app/**, core/**, map/dist/**, .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx5g
+
+jobs:
+  # Файл для установки. Подпись добавит программа установки: она своя для каждого Apple ID.
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-tools
+        with: { target: aarch64-apple-ios }
+      - name: IPA без подписи
+        working-directory: app/ios
+        run: |
+          set -o pipefail
+          xcodegen generate
+          xcodebuild build -project meshmap.xcodeproj -scheme meshmap \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/xcode \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify --quieter
+          mkdir -p build/ipa/Payload
+          cp -R build/xcode/Build/Products/Release-iphoneos/meshmap.app build/ipa/Payload/
+          # В файле не должно быть путей и имён с того, кто собирал.
+          (cd build/ipa && zip -qry ../meshmap.ipa Payload)
+          ls -lh build/meshmap.ipa
+          find build/ipa/Payload -maxdepth 3 | head -50
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meshmap-ipa
+          path: app/ios/build/meshmap.ipa
+          if-no-files-found: error
+
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-tools
+        with: { target: aarch64-apple-ios-sim }
+      - name: Сборка для симулятора
+        working-directory: app/ios
+        run: |
+          set -o pipefail
+          xcodegen generate
+          xcodebuild build -project meshmap.xcodeproj -scheme meshmap \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/xcode | xcbeautify --quieter
+      - name: Запуск в симуляторе
+        working-directory: app/ios
+        run: ./check/run.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check
+          path: app/ios/build/check

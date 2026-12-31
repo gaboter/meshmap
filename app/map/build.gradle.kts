@@ -37,3 +37,5 @@ androidComponents.onVariants { variant ->
 compose.resources {
     packageOfResClass = "app.meshmap.map.resources"
 }
+
+tasks.register("prepareIosMap")

@@ -1,0 +1,27 @@
+name: Инструменты для сборки iPhone
+inputs:
+  target:
+    description: Цель Rust
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-read-only: false
+    - uses: actions/cache@v6
+      with:
+        path: |
+          ~/.konan
+          core/target/${{ inputs.target }}
+          ~/.cargo/registry
+        key: ios-${{ inputs.target }}-${{ hashFiles('app/gradle/libs.versions.toml', 'core/Cargo.lock') }}
+    - shell: bash
+      run: |
+        rustup target add ${{ inputs.target }}
+        brew install --quiet xcodegen
+        echo "sdk.dir=$ANDROID_HOME" > app/local.properties
