@@ -38,4 +38,12 @@ class QrDecoderTest {
     fun picturesWithoutACodeAreNotAnError() {
         assertNull(decodeQr(screenshot(1f, code = null)))
     }
+
+    @Test
+    fun codeHasNoMargins() {
+        val code = encodeQr(link)
+        assertEquals(1, code.size % 4)
+        val last = code.size - 1
+        for ((x, y) in listOf(0 to 0, last to 0, 0 to last)) assertEquals(true, code[x, y], "угол $x, $y")
+    }
 }

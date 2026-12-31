@@ -15,8 +15,10 @@ kotlin {
                 dependencies { implementation(libs.zxing) }
             }
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        jvmTest.dependencies {
             implementation(compose.desktop.currentOs)
         }
         androidMain.dependencies {
