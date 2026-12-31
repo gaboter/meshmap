@@ -17,6 +17,9 @@ kotlin {
         listOf(androidMain, jvmMain).forEach { target ->
             target.configure { kotlin.srcDir("src/java/kotlin") }
         }
+        iosTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
             // Чтобы проверять жесты на настоящих окнах.
