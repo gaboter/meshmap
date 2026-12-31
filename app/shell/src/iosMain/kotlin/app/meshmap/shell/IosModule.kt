@@ -1,7 +1,6 @@
 package app.meshmap.shell
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import app.meshmap.atlas.Coverage
 import app.meshmap.atlas.FileMaps
 import app.meshmap.atlas.IncomingMaps
 import app.meshmap.atlas.MapCourier
@@ -24,6 +23,7 @@ import app.meshmap.feature.server.ServerViewModel
 import app.meshmap.feature.settings.SettingsViewModel
 import app.meshmap.feature.settings.UpdateViewModel
 import app.meshmap.feature.tracks.TracksViewModel
+import app.meshmap.geo.Coverage
 import app.meshmap.journal.DeviceInfo
 import app.meshmap.journal.FileJournal
 import app.meshmap.journal.Journal

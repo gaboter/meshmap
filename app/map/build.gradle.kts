@@ -48,5 +48,3 @@ tasks.register<PrepareMapStyle>("prepareIosMap") {
 compose.resources {
     packageOfResClass = "app.meshmap.map.resources"
 }
-
-tasks.register("prepareIosMap")

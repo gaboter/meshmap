@@ -67,3 +67,25 @@ jobs:
         with:
           name: check
           path: app/ios/build/check
+
+  # Общие тесты и то, чего на Windows не проверить: сеть, картинки, QR, чтение файлов карт.
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-tools
+        with: { target: aarch64-apple-ios-sim }
+      - name: Тесты в симуляторе
+        working-directory: app
+        run: |
+          tasks=""
+          for module in atlas bluetooth design files geo journal location map markers net qr server update; do
+            tasks="$tasks :$module:iosSimulatorArm64Test"
+          done
+          ./gradlew $tasks --continue --console=plain
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tests
+          path: app/*/build/test-results/iosSimulatorArm64Test/*.xml
