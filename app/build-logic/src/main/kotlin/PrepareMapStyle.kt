@@ -3,6 +3,7 @@ import groovy.json.JsonSlurper
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -15,6 +16,12 @@ abstract class PrepareMapStyle : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val source: DirectoryProperty
 
+    /** Буквы для подписей. На Android они и так лежат в assets. */
+    @get:Optional
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val glyphs: DirectoryProperty
+
     @get:OutputDirectory
     abstract val output: DirectoryProperty
 
@@ -22,9 +29,10 @@ abstract class PrepareMapStyle : DefaultTask() {
     fun prepare() {
         val target = output.get().dir("map").asFile
         target.deleteRecursively()
-        source.get().asFile.copyRecursively(target)
-
-        target.listFiles().orEmpty().filter { it.isDirectory }.forEach { theme ->
+        // Рядом с темами лежит то, что нужно только для их сборки.
+        source.get().asFile.listFiles().orEmpty().filter { it.isDirectory }.forEach { folder ->
+            val theme = target.resolve(folder.name)
+            folder.copyRecursively(theme)
             val file = theme.resolve("style.json")
             @Suppress("UNCHECKED_CAST")
             val style = JsonSlurper().parse(file) as MutableMap<String, Any?>
@@ -33,6 +41,7 @@ abstract class PrepareMapStyle : DefaultTask() {
             useOwnFont(style)
             file.writeText(JsonOutput.toJson(style))
         }
+        if (glyphs.isPresent) glyphs.get().asFile.copyRecursively(target.resolve("glyphs"))
     }
 
     /** В макете горизонтали считает браузер, а телефон берёт готовые с сервера. */
