@@ -10,12 +10,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 class RegionLoaderTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -48,6 +50,29 @@ class RegionLoaderTest {
         loader.refresh(ready.id)
         server.asked.first { it.size == count * 2 }
         region { it.state == RegionState.Ready }
+    }
+
+    @Test
+    fun `region added while the list is being read is not lost`() = test {
+        val seen = MutableStateFlow(false)
+        val slow = object : TileShelf by shelf {
+            private val first = MutableStateFlow(true)
+
+            /** Первое чтение прочло пустой список и отдаёт его, когда область уже добавлена. */
+            override fun regions(): List<StoredRegion> = shelf.regions().also {
+                if (first.compareAndSet(true, false)) {
+                    seen.value = true
+                    runBlocking {
+                        withTimeoutOrNull(5_000) { shelf.added.first { it } }
+                        delay(100)
+                    }
+                }
+            }
+        }
+        val loader = RegionLoader(slow, server, settings, scope)
+        seen.first { it }
+        loader.download("Поле", field)
+        loader.regions.first { all -> all.any { it.state == RegionState.Ready } }
     }
 
     @Test
@@ -113,10 +138,12 @@ private class FakeShelf : TileShelf {
 
     /** Номера, как и в настоящей базе, не повторяются. */
     private val lastId = MutableStateFlow(0L)
+    val added = MutableStateFlow(false)
 
     override fun addRegion(name: String, bounds: Bounds, now: Long) {
         val id = lastId.updateAndGet { it + 1 }
         stored.update { listOf(StoredRegion(id, name, bounds, now, null, 0)) + it }
+        added.value = true
     }
 
     // Часы за тест могли не сдвинуться, поэтому обновление начинается чуть позже.

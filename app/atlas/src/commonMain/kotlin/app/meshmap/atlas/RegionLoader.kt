@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okio.IOException
 
 /** Офлайн-карты. Области качаются по одной и не торопясь: сервер бесплатный, один на всех. */
@@ -36,6 +38,7 @@ internal class RegionLoader(
 
     /** Помнит сигнал, даже если его подали, пока никто не ждал. */
     private val wakeUp = Channel<Unit>(Channel.CONFLATED)
+    private val reading = Mutex()
 
     override val viewed: MutableStateFlow<ViewedTiles> = MutableStateFlow(ViewedTiles(settings.saveViewed, 0))
 
@@ -93,7 +96,8 @@ internal class RegionLoader(
         }
     }
 
-    private fun reload() {
+    /** По очереди: иначе прочитанное раньше может затереть более свежее, и новая область не начнёт качаться. */
+    private suspend fun reload() = reading.withLock {
         stored.value = store.regions()
         states.update { old -> old.filterKeys { id -> stored.value.any { it.id == id && !it.isReady } } }
     }
