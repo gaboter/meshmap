@@ -3,12 +3,13 @@ package app.meshmap.server
 import app.meshmap.journal.FileJournal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.io.IOException
+import okio.IOException
 
 /** Пока сервер на связи, отправляет ему новые строки журнала. */
 public class JournalCourier(private val journal: FileJournal, private val server: WebSocketServerLink, scope: CoroutineScope) {

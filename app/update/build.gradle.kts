@@ -7,17 +7,17 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(projects.journal)
+            api(projects.net)
             implementation(libs.serialization.json)
         }
-        // Сеть и файлы на Android и Windows одинаковы.
+        // Сеть на Android и Windows одинакова.
         listOf(androidMain, jvmMain).forEach { target ->
             target.configure { kotlin.srcDir("src/java/kotlin") }
-            target.dependencies { implementation(libs.okhttp) }
         }
         androidMain.dependencies {
             implementation(libs.androidx.core)
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
     }

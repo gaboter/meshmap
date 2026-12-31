@@ -11,12 +11,11 @@ kotlin {
             api(projects.net)
             implementation(libs.serialization.json)
         }
-        // Сеть и шифрование на Android и Windows одинаковы.
+        // Шифрование и дорога мимо VPN на Android и Windows одинаковы.
         listOf(androidMain, jvmMain).forEach { target ->
             target.configure { kotlin.srcDir("src/java/kotlin") }
-            target.dependencies { implementation(libs.okhttp) }
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
     }

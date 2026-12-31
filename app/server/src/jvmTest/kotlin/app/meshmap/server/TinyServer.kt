@@ -47,6 +47,12 @@ internal class TinyServer(@Volatile var key: String) : AutoCloseable {
 
     /** Какие адреса файлов спрашивали. */
     val asked = LinkedBlockingQueue<String>()
+
+    /** Адреса и тела запросов POST. */
+    val posts = LinkedBlockingQueue<Pair<String, ByteArray>>()
+
+    /** Код ответа на них. */
+    @Volatile var postAnswer = 204
     private val door = ServerSocket(0)
     private val sockets = mutableListOf<Socket>()
 
@@ -74,6 +80,7 @@ internal class TinyServer(@Volatile var key: String) : AutoCloseable {
         val headers = generateSequence { input.line().ifEmpty { null } }.toList()
         val path = headers.first().split(' ')[1]
         if (path.startsWith("/files/")) return socket.use { sendFile(path, it.getOutputStream()) }
+        if (headers.first().startsWith("POST ")) return socket.use { takePost(path, headers, input, it.getOutputStream()) }
         val asked = headers.first { it.startsWith("Sec-WebSocket-Key: ") }.substringAfter(": ")
         val accept = MessageDigest.getInstance("SHA-1").digest((asked + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encodeToByteArray())
         val out = socket.getOutputStream()
@@ -102,6 +109,12 @@ internal class TinyServer(@Volatile var key: String) : AutoCloseable {
             val closed = Seal(key).close(letter.encodeToByteArray())
             out.say("""{"sealed":"${Base64.getEncoder().encodeToString(closed)}"}""")
         }
+    }
+
+    private fun takePost(path: String, headers: List<String>, input: DataInputStream, out: OutputStream) {
+        val size = headers.first { it.startsWith("Content-Length: ") }.substringAfter(": ").toInt()
+        posts += path to ByteArray(size).also(input::readFully)
+        out.write("HTTP/1.1 $postAnswer Answer\r\nConnection: close\r\n${if (postAnswer == 204) "" else "Content-Length: 0\r\n"}\r\n".encodeToByteArray())
     }
 
     private fun sendFile(path: String, out: OutputStream) {

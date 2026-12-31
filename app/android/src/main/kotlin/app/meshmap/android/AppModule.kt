@@ -36,6 +36,7 @@ import app.meshmap.preferences.UserPreferences
 import app.meshmap.server.JournalCourier
 import app.meshmap.server.PhoneInfo
 import app.meshmap.server.PastVpn
+import app.meshmap.server.ServerHttp
 import app.meshmap.server.ServerLink
 import app.meshmap.server.WebSocketServerLink
 import app.meshmap.session.DeviceSession
@@ -46,14 +47,16 @@ import app.meshmap.shell.JournalExporter
 import app.meshmap.update.GitHubUpdates
 import app.meshmap.update.Updates
 import app.meshmap.update.isOurUpdate
+import app.meshmap.update.updatesHttp
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ExecutionException
 import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -63,17 +66,17 @@ val appModule = module {
     single { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
 
     single { DeviceInfo.of(androidContext()) }
-    single { FileJournal(File(androidContext().filesDir, "journal")) }
+    single { FileJournal(File(androidContext().filesDir, "journal").toOkioPath()) }
     single<Journal> { get<FileJournal>() }
     single {
         val journal = get<FileJournal>()
         // Папка указана в shared_files.xml.
-        val file = File(androidContext().filesDir, "journal/shared/meshmap-журнал.txt")
+        val file = File(androidContext().filesDir, "journal/shared/meshmap-журнал.txt").toOkioPath()
         JournalExporter {
             withContext(Dispatchers.IO) {
                 try {
-                    journal.export(file).path
-                } catch (_: ExecutionException) {
+                    journal.export(file).toString()
+                } catch (_: IOException) {
                     null
                 }
             }
@@ -85,7 +88,8 @@ val appModule = module {
     single<Presence> { ServicePresence(androidContext(), get()) }
     single {
         val phone = get<DeviceInfo>()
-        WebSocketServerLink(OkHttpClient(), PhoneInfo(phone.device, phone.system, phone.app), get(), get(), get<PastVpn>())
+        val http = ServerHttp(OkHttpClient(), get())
+        WebSocketServerLink(http.usual, PhoneInfo(phone.device, phone.system, phone.app), get(), get(), http.bypass)
     }
     single { PastVpn() }
     single<ServerLink> { get<WebSocketServerLink>() }
@@ -117,7 +121,8 @@ val appModule = module {
     single {
         val context = androidContext()
         // Папка указана в shared_files.xml.
-        GitHubUpdates(OkHttpClient(), get<DeviceInfo>().app, File(context.cacheDir, "update"), get(), context::isOurUpdate)
+        val folder = File(context.cacheDir, "update").toOkioPath()
+        GitHubUpdates(updatesHttp(OkHttpClient()), get<DeviceInfo>().app, folder, get()) { context.isOurUpdate(it.toFile()) }
     }
     single<Updates> { get<GitHubUpdates>() }
     single<PlaceSearch> { OpenStreetMapSearch(get<DeviceInfo>().app) }

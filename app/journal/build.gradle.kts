@@ -6,13 +6,14 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            api(libs.okio)
             implementation(libs.serialization.json)
         }
-        // Файлы на Android и Windows пишутся одинаково.
+        // Падение на Android и Windows ловится одинаково.
         listOf(androidMain, jvmMain).forEach { target ->
             target.configure { kotlin.srcDir("src/java/kotlin") }
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
     }

@@ -7,3 +7,6 @@ internal val String.isLocal: Boolean get() = LOCAL.containsMatchIn(this)
 
 /** Wi-Fi быстрее и не тратит трафик, поэтому сначала пробуем его. */
 internal fun inOrder(addresses: List<String>): List<String> = addresses.sortedByDescending { it.isLocal }
+
+/** Адрес приходит из чужого кода и может быть каким угодно. */
+internal expect fun isUsable(address: String): Boolean

@@ -1,25 +1,27 @@
 package app.meshmap.journal
 
-import java.io.File
-import java.nio.file.Files
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import okio.FileSystem
+import okio.SYSTEM
 
 class FileJournalTest {
-    private val folder: File = Files.createTempDirectory("journal").toFile()
+    private val disk = FileSystem.SYSTEM
+    private val folder = FileSystem.SYSTEM_TEMPORARY_DIRECTORY / "journal${Random.nextLong()}"
     private var clock = 1_000L
     private val journal = FileJournal(folder) { clock }
 
     @AfterTest
     fun cleanUp() {
-        folder.deleteRecursively()
+        disk.deleteRecursively(folder)
     }
 
-    private fun text() = journal.export(File(folder, "out/all.txt")).readText()
+    private fun text() = disk.read(journal.export(folder / "out/all.txt")) { readUtf8() }
 
     @Test
     fun secretsNeverReachTheDisk() {
@@ -58,7 +60,7 @@ class FileJournalTest {
             journal.info(Part.App, "event$it", "ы".repeat(500))
         }
         journal.flush()
-        assertTrue(folder.walk().sumOf(File::length) <= 2 * 1024 * 1024)
+        assertTrue(disk.listRecursively(folder).sumOf { disk.metadata(it).size ?: 0 } <= 2 * 1024 * 1024)
         assertContains(text(), "event3999")
     }
 }
