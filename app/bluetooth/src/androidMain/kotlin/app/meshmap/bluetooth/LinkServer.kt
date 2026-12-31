@@ -22,6 +22,7 @@ import java.util.UUID
 
 /** Принимает соединения, которые открыли соседи. */
 internal class LinkServer(
+    private val me: Long,
     private val handler: Handler,
     private val journal: Journal,
     private val nextId: () -> Int,
@@ -106,7 +107,7 @@ internal class LinkServer(
                     onOpened(link)
                     journal.info(Part.Bluetooth, "link_up", "Соединение готово", "link" to link.id, "side" to "in")
                     val mtu = mtus[device.address] ?: Protocol.DEFAULT_MTU
-                    emit(RadioEvent.LinkUp(link.id, outgoing = false, mtu = Protocol.payloadSize(mtu)))
+                    emit(RadioEvent.LinkUp(link.id, outgoing = false, mtu = Air.payloadSize(mtu)))
                 }
             }
         }
@@ -123,6 +124,19 @@ internal class LinkServer(
             handler.post {
                 reply(device, requestId, responseNeeded)
                 links[device.address]?.let { emit(RadioEvent.Packet(it.id, value)) }
+            }
+        }
+
+        /** Читают здесь только номер игрока. */
+        override fun onCharacteristicReadRequest(
+            device: BluetoothDevice,
+            requestId: Int,
+            offset: Int,
+            characteristic: BluetoothGattCharacteristic,
+        ) {
+            handler.post {
+                val rest = Air.numberBytes(me).drop(offset).toByteArray()
+                server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, rest)
             }
         }
 

@@ -121,7 +121,7 @@ internal class ClientLink(
             handler.removeCallbacks(giveUp)
             up = true
             journal.info(Part.Bluetooth, "link_up", "Соединение готово", "link" to id, "side" to "out")
-            emit(RadioEvent.LinkUp(id, outgoing = true, mtu = Protocol.payloadSize(mtu)))
+            emit(RadioEvent.LinkUp(id, outgoing = true, mtu = Air.payloadSize(mtu)))
             handler.postDelayed(measure, FIRST_RSSI_MS)
         }
 

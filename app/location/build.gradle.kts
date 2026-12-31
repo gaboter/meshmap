@@ -10,6 +10,10 @@ kotlin {
         commonMain.dependencies {
             implementation(projects.geo)
             implementation(projects.journal)
+            api(libs.okio)
+        }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
         }
         androidMain.dependencies {
             implementation(libs.androidx.core)

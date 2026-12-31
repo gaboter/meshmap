@@ -95,12 +95,10 @@ internal class Lookout(
         val last = reportedAt[peer]
         if (last != null && now - last < REPORT_EVERY_MS) return
         reportedAt[peer] = now
-        onSeen(peer, result.device, result.rssi.takeIf { it < NO_RSSI })
+        onSeen(peer, result.device, result.rssi.takeIf { it < Air.NO_RSSI })
     }
 
     private companion object {
-        /** Так Android отвечает, когда измерить не вышло. */
-        const val NO_RSSI = 127
         const val REPORT_EVERY_MS = 2_000L
         const val MIN_RESTART_MS = 8_000L
         const val RETRY_MS = 30_000L

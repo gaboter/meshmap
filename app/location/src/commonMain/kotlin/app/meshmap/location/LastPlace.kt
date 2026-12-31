@@ -1,33 +1,43 @@
 package app.meshmap.location
 
-import java.io.File
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import okio.FileSystem
+import okio.IOException
+import okio.Path
+import okio.Path.Companion.toPath
+import okio.SYSTEM
 
 /**
  * Последнее место, которое нашли спутники. Переживает закрытие приложения и перезагрузку.
  *
  * У системы такое место тоже есть, но при выключенном GPS она его не отдаёт.
  */
-internal class LastPlace(private val file: File) {
+internal class LastPlace(private val file: Path) {
+    private val disk = FileSystem.SYSTEM
 
     fun read(): GpsFix? =
         try {
-            file.takeIf(File::exists)?.readText()?.let(::parse)
+            file.takeIf(disk::exists)?.let { disk.read(it) { readUtf8() } }?.let(::parse)
         } catch (_: IOException) {
             null
         }
 
     /** Не записалось, например нет места: останется прежнее. */
     fun save(fix: GpsFix) {
-        val fresh = File("$file.new")
+        val fresh = "$file.new".toPath()
         try {
-            fresh.writeText(listOf(fix.lat, fix.lon, fix.accuracy, fix.gpsTimeMs).joinToString(" "))
-            Files.move(fresh.toPath(), file.toPath(), REPLACE_EXISTING, ATOMIC_MOVE)
+            file.parent?.let(disk::createDirectories)
+            disk.write(fresh) { writeUtf8(listOf(fix.lat, fix.lon, fix.accuracy, fix.gpsTimeMs).joinToString(" ")) }
+            disk.atomicMove(fresh, file)
         } catch (_: IOException) {
-            fresh.delete()
+            discard(fresh)
+        }
+    }
+
+    private fun discard(path: Path) {
+        try {
+            disk.delete(path)
+        } catch (_: IOException) {
+            // Диск недоступен: следующая запись начнёт этот файл заново.
         }
     }
 
