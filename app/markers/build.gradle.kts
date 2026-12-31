@@ -10,13 +10,12 @@ kotlin {
             implementation(projects.design)
             api(projects.files)
             implementation(libs.serialization.json)
+            implementation(libs.okio)
         }
-        // Файлы на Android и Windows читаются одинаково.
-        listOf(androidMain, jvmMain).forEach { target ->
-            target.configure { kotlin.srcDir("src/java/kotlin") }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
         }
         jvmTest.dependencies {
-            implementation(libs.kotlin.test)
             // Рисование картинок на компьютере.
             implementation(compose.desktop.currentOs)
         }
