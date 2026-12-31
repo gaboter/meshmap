@@ -32,6 +32,7 @@ import app.meshmap.location.Navigator
 import app.meshmap.map.MapCamera
 import app.meshmap.markers.FileMarkerKits
 import app.meshmap.markers.MarkerKits
+import app.meshmap.net.OkHttpNet
 import app.meshmap.preferences.UserPreferences
 import app.meshmap.server.JournalCourier
 import app.meshmap.server.PhoneInfo
@@ -52,8 +53,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
+import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -93,7 +96,7 @@ val appModule = module {
     single<IncomingMaps>(createdAtStart = true) {
         val session = get<GameSession>()
         val folder = File(androidContext().filesDir, "from-server")
-        MapCourier(folder, get<WebSocketServerLink>(), get(), session.snapshot.map { it?.game }, session::request, get(), get())
+        MapCourier(folder.toOkioPath(), get<WebSocketServerLink>(), get(), session.snapshot.map { it?.game }, session::request, get(), get())
     }
     single(createdAtStart = true) { MapNotification(androidContext(), get(), get()) }
     single(createdAtStart = true) { DownloadNotification(androidContext(), get(), get()) }
@@ -111,18 +114,22 @@ val appModule = module {
         val context = androidContext()
         UserPreferences(PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("settings") })
     }
-    single { FileMaps(File(androidContext().filesDir, "maps"), ::readMbTiles, get()) }
+    single { FileMaps(File(androidContext().filesDir, "maps").toOkioPath(), ::readMbTiles, get()) }
     single<MyMaps> { get<FileMaps>() }
-    single<MarkerKits> { FileMarkerKits(File(androidContext().filesDir, "markers"), get()) }
+    single<MarkerKits> { FileMarkerKits(File(androidContext().filesDir, "markers").toOkioPath(), get()) }
     single {
         val context = androidContext()
         // Папка указана в shared_files.xml.
         GitHubUpdates(OkHttpClient(), get<DeviceInfo>().app, File(context.cacheDir, "update"), get(), context::isOurUpdate)
     }
     single<Updates> { get<GitHubUpdates>() }
-    single<PlaceSearch> { OpenStreetMapSearch(get<DeviceInfo>().app) }
+    single<PlaceSearch> {
+        // Общедоступный сервер поиска бывает медленным.
+        val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+        OpenStreetMapSearch(OkHttpNet(client), get<DeviceInfo>().app)
+    }
     single { TileLibrary(androidContext(), get(), get<DeviceInfo>().app) }
-    single<OfflineMaps> { get<TileLibrary>() }
+    single<OfflineMaps> { get<TileLibrary>().regions }
     single<Coverage> { get<TileLibrary>().coverage }
     // Одна на всё приложение: после настроек карта остаётся на том же месте.
     single { MapCamera() }

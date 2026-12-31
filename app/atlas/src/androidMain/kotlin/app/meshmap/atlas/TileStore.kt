@@ -2,29 +2,16 @@ package app.meshmap.atlas
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
-import androidx.compose.runtime.key
 import app.meshmap.geo.Bounds
 import app.meshmap.geo.TileId
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
-/** Из чего складывается карта на сервере. */
-internal enum class Layer(val path: String, val zooms: IntRange) {
-    Map("osm", 0..14),
-    Contours("contour-vector", 4..13),
-    Satellite("satellite-raster", 0..12),
-}
-
-/** [savedAt]: когда область скачали целиком в последний раз. */
-internal class StoredRegion(val id: Long, val name: String, val bounds: Bounds, val startedAt: Long, val savedAt: Long?, val bytes: Long) {
-    val isReady: Boolean get() = savedAt != null && savedAt >= startedAt
-}
-
-/** Плитки карты на телефоне. Одна плитка хранится один раз, даже если нужна нескольким областям. */
-internal class TileStore(context: Context) : SQLiteOpenHelper(context, "tiles.db", null, 1) {
+internal class TileStore(context: Context) : SQLiteOpenHelper(context, "tiles.db", null, 1), TileShelf {
 
     override fun onConfigure(database: SQLiteDatabase) {
         database.enableWriteAheadLogging()
@@ -56,8 +43,7 @@ internal class TileStore(context: Context) : SQLiteOpenHelper(context, "tiles.db
             if (row.moveToFirst()) GZIPInputStream(row.getBlob(0).inputStream()).use { it.readBytes() } else null
         }
 
-    /** [viewed]: плитку просто посмотрели. Нужную области плитку это не отбирает. */
-    fun write(layer: Layer, tile: TileId, data: ByteArray, now: Long, viewed: Boolean): Int {
+    override fun write(layer: Layer, tile: TileId, data: ByteArray, now: Long, viewed: Boolean): Int = whileRoom {
         val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(data) } }.toByteArray()
         writableDatabase.compileStatement("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?, ?, ?, ?)").use {
             it.bindTile(layer, tile)
@@ -66,25 +52,30 @@ internal class TileStore(context: Context) : SQLiteOpenHelper(context, "tiles.db
             it.bindLong(7, if (viewed) 1 else 0)
             it.executeInsert()
         }
-        return packed.size
+        packed.size
     }
 
-    /** Плитка уже есть и свежее [since]. Заодно закрепляет её за областью. */
-    fun claim(layer: Layer, tile: TileId, since: Long): Int? {
+    override fun claim(layer: Layer, tile: TileId, since: Long): Int? = whileRoom {
         val size = readableDatabase.rawQuery(
             "SELECT LENGTH(data) FROM tiles WHERE layer = ? AND zoom = ? AND x = ? AND y = ? AND saved_at >= ?",
             key(layer, tile) + since.toString(),
-        ).use { row -> if (row.moveToFirst()) row.getInt(0) else null } ?: return null
+        ).use { row -> if (row.moveToFirst()) row.getInt(0) else null } ?: return@whileRoom null
         writableDatabase.compileStatement("UPDATE tiles SET viewed = 0 WHERE layer = ? AND zoom = ? AND x = ? AND y = ? AND viewed = 1").use {
             it.bindTile(layer, tile)
             it.executeUpdateDelete()
         }
-        return size
+        size
     }
 
-    fun viewedBytes(): Long = number("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM tiles WHERE viewed = 1")
+    private inline fun <T> whileRoom(action: () -> T): T = try {
+        action()
+    } catch (_: SQLiteFullException) {
+        throw NoRoomForTiles()
+    }
 
-    fun clearViewed() = writableDatabase.execSQL("DELETE FROM tiles WHERE viewed = 1")
+    override fun viewedBytes(): Long = number("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM tiles WHERE viewed = 1")
+
+    override fun clearViewed() = writableDatabase.execSQL("DELETE FROM tiles WHERE viewed = 1")
 
     /** Убирает самые старые просмотренные плитки, пока они не поместятся в [limit]. */
     fun trimViewed(limit: Long) {
@@ -102,7 +93,7 @@ internal class TileStore(context: Context) : SQLiteOpenHelper(context, "tiles.db
 
     // --- Области
 
-    fun regions(): List<StoredRegion> = readableDatabase.rawQuery("SELECT * FROM regions ORDER BY id DESC", null).use { row ->
+    override fun regions(): List<StoredRegion> = readableDatabase.rawQuery("SELECT * FROM regions ORDER BY id DESC", null).use { row ->
         buildList {
             while (row.moveToNext()) {
                 val bounds = Bounds(row.getDouble(2), row.getDouble(3), row.getDouble(4), row.getDouble(5))
@@ -111,21 +102,20 @@ internal class TileStore(context: Context) : SQLiteOpenHelper(context, "tiles.db
         }
     }
 
-    fun addRegion(name: String, bounds: Bounds, now: Long): Unit = writableDatabase.execSQL(
+    override fun addRegion(name: String, bounds: Bounds, now: Long): Unit = writableDatabase.execSQL(
         "INSERT INTO regions (name, south, west, north, east, started_at) VALUES (?, ?, ?, ?, ?, ?)",
         arrayOf<Any>(name, bounds.south, bounds.west, bounds.north, bounds.east, now),
     )
 
-    fun restartRegion(id: Long, now: Long): Unit =
+    override fun restartRegion(id: Long, now: Long): Unit =
         writableDatabase.execSQL("UPDATE regions SET started_at = ? WHERE id = ?", arrayOf(now, id))
 
-    fun cancelRefresh(id: Long): Unit = writableDatabase.execSQL("UPDATE regions SET started_at = saved_at WHERE id = ?", arrayOf(id))
+    override fun cancelRefresh(id: Long): Unit = writableDatabase.execSQL("UPDATE regions SET started_at = saved_at WHERE id = ?", arrayOf(id))
 
-    fun finishRegion(id: Long, bytes: Long, now: Long): Unit =
+    override fun finishRegion(id: Long, bytes: Long, now: Long): Unit =
         writableDatabase.execSQL("UPDATE regions SET saved_at = ?, bytes = ? WHERE id = ?", arrayOf(now, bytes, id))
 
-    /** Удаляет область и плитки, которые не нужны другим областям. */
-    fun deleteRegion(id: Long) {
+    override fun deleteRegion(id: Long) {
         val all = regions()
         val region = all.find { it.id == id } ?: return
         val others = all.filter { it.id != id }

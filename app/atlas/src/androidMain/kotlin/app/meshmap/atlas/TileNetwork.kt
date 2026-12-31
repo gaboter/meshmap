@@ -1,6 +1,5 @@
 package app.meshmap.atlas
 
-import androidx.compose.runtime.remember
 import app.meshmap.geo.Bounds
 import app.meshmap.geo.Coverage
 import app.meshmap.geo.TileId
@@ -22,11 +21,10 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 
 /** Стоит между картой и интернетом: сначала ищет плитку в телефоне, потом на сервере. */
-internal class TileNetwork(private val store: TileStore, cacheFolder: File, private val userAgent: String) : Interceptor, Coverage {
+internal class TileNetwork(private val store: TileStore, cacheFolder: File, private val userAgent: String) : Interceptor, Coverage, TileServer {
 
-    /** Сохранять ли то, что игрок просто посмотрел. */
     @Volatile
-    var saveViewed = false
+    override var saveViewed = false
 
     private val loaded = ConcurrentHashMap.newKeySet<Pair<TileSource, TileId>>()
     private val sizes = ConcurrentHashMap<TileId, Int>()
@@ -69,21 +67,20 @@ internal class TileNetwork(private val store: TileStore, cacheFolder: File, priv
         return response.newBuilder().body(data.toResponseBody(body.contentType())).build()
     }
 
-    /** Скачивает плитку для области. `null`: на этом месте пусто. */
-    fun download(layer: Layer, tile: TileId): ByteArray? {
+    override suspend fun download(layer: Layer, tile: TileId): ByteArray? {
         val url = "$SERVER/${layer.path}/${tile.zoom}/${tile.x}/${tile.y}"
         direct.newCall(Request.Builder().url(url).header("User-Agent", userAgent).build()).execute().use { response ->
             return when (response.code) {
                 HTTP_OK -> response.body?.bytes()
                 HTTP_EMPTY, HTTP_NOT_FOUND -> null
-                HTTP_TOO_MANY, HTTP_BUSY -> throw ServerBusy(response.header("Retry-After")?.toLongOrNull() ?: DEFAULT_PAUSE_S)
+                HTTP_TOO_MANY, HTTP_BUSY -> throw TileServerBusy(response.header("Retry-After")?.toLongOrNull() ?: DEFAULT_PAUSE_S)
                 else -> throw IOException("Сервер карты ответил ${response.code}")
             }
         }
     }
 
-    /** Средний вес плитки там, где игрок уже смотрел карту. Сжатая плитка примерно вдвое легче. */
-    fun averageSize(bounds: Bounds): Long? {
+    /** Сжатая плитка примерно вдвое легче. */
+    override fun averageSize(bounds: Bounds): Long? {
         val near = sizes.filterKeys { it.zoom == Layer.Map.zooms.last && it.bounds.center in bounds }.values
         return if (near.size < MIN_SAMPLE) null else near.sum() / near.size.toLong() / 2
     }
@@ -117,8 +114,6 @@ internal class TileNetwork(private val store: TileStore, cacheFolder: File, priv
         .message("Из телефона")
         .body(data.toResponseBody("application/octet-stream".toMediaType()))
         .build()
-
-    class ServerBusy(val pauseSeconds: Long) : IOException()
 
     private companion object {
         const val HOST = "tiles.versatiles.org"

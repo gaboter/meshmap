@@ -37,6 +37,7 @@ dependencies {
     implementation(projects.engine)
     implementation(projects.bluetooth)
     implementation(projects.location)
+    implementation(projects.net)
     implementation(projects.server)
     implementation(projects.journal)
     implementation(projects.update)
