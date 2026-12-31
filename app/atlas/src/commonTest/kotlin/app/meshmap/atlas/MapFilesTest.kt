@@ -113,6 +113,14 @@ class MapFilesTest {
     }
 
     @Test
+    fun `fingerprints are not known until all maps are read`() = runBlocking {
+        val print = assertNotNull(assertNotNull(maps.add(pinFile)).fingerprint)
+        repeat(500) {
+            assertEquals(setOf(print), FileMaps(folder, { null }, scope, disk).fingerprints.first { it != null })
+        }
+    }
+
+    @Test
     fun `map follows the server until the player changes it`() = runBlocking {
         val map = assertNotNull(maps.receive(pinFile, move, 0.5f, follows = true))
         val print = assertNotNull(map.fingerprint)

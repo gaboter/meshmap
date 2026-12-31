@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,7 +22,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -81,8 +83,10 @@ public class FileMaps(
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Отпечатки всех карт. `null`, пока карты читаются или считаются: тогда ещё не известно, чего у нас нет. */
-    internal val fingerprints: StateFlow<Set<String>?> = combine(cards, counted) { all, counted ->
-        if (counted) all.values.mapNotNull { it.fingerprint }.toSet() else null
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal val fingerprints: StateFlow<Set<String>?> = counted.flatMapLatest { known ->
+        // Карты смотрим только после знака, что все прочитаны. Вместе он мог бы прийти раньше самих карт.
+        if (known) cards.map { all -> all.values.mapNotNull { it.fingerprint }.toSet() } else flowOf(null)
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     override val adding: MutableStateFlow<Adding?> = MutableStateFlow(null)
