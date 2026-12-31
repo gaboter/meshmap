@@ -139,7 +139,7 @@ class MapFilesTest {
         assertFalse(map.canMove)
         maps.move(map.id, move)
         maps.setOpacity(map.id, 0.5f)
-        val after = maps.maps.first { it.single().opacity == 0.5f }.single()
+        val after = maps.maps.first { it.singleOrNull()?.opacity == 0.5f }.single()
         assertNull(after.move)
         assertEquals(map.drawing, after.drawing)
     }
@@ -153,7 +153,7 @@ class MapFilesTest {
         folder.remove()
         maps.move(added.id, move)
         withContext(disk) {}
-        assertEquals(move, maps.maps.first { it.single().move != null }.single().move)
+        assertEquals(move, maps.maps.first { it.singleOrNull()?.move != null }.single().move)
         assertEquals(emptyList(), failures.value)
     }
 

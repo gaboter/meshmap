@@ -90,7 +90,9 @@ public class FileMaps(
 
     init {
         scope.launch(disk) {
-            cards.value = readCards()
+            val stored = readCards()
+            // Пока читали, новую карту уже могли добавить.
+            cards.update { stored + it }
             cards.value.filterValues { it.fingerprint == null }.forEach { (id, card) -> count(id, card) }
             counted.value = true
         }
