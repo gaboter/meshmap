@@ -2,7 +2,7 @@ name: meshmap для iPhone
 
 on:
   push:
-    branches: [ios-app]
+    branches: [main, ios-app]
     paths: [app/**, core/**, map/dist/**, .github/workflows/ios.yml]
   workflow_dispatch:
 
